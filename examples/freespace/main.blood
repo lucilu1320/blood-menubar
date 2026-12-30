@@ -23,7 +23,9 @@ fn color(free: u64, total: u64) -> menubar.Color {
 }
 
 fn draw(mut bar: menubar.Bar, free: u64, total: u64) {
-    bar.icon("internaldrive", color: color(free, total))
+    let color = color(free, total)
+    bar.icon("internaldrive", color: color)
+    if color != .Auto { bar.pill(color) }
     bar.title(size(free))
     bar.note("${size(free)} free of ${size(total)}")
     bar.link("Open Storage Settings", "x-apple.systempreferences:com.apple.settings.Storage")
@@ -58,6 +60,9 @@ test "turns orange below a tenth, then red below a twentieth" {
     assert color(100 * gb, 1000 * gb) == .Auto && color(100 * gb - 1, 1000 * gb) == .Orange
     assert color(50 * gb, 1000 * gb) == .Orange && color(50 * gb - 1, 1000 * gb) == .Red
     assert color(0, 1000 * gb) == .Red && color(0, 0) == .Auto
+    assert menubar.look({ mut b => draw(mut b, 49 * gb, 1000 * gb) }).pill == .Some(menubar.Color.Red)
+    assert menubar.look({ mut b => draw(mut b, 99 * gb, 1000 * gb) }).pill == .Some(menubar.Color.Orange)
+    assert menubar.look({ mut b => draw(mut b, 240 * gb, 1000 * gb) }).pill is .None
 }
 
 test "sizes stay short from an empty disk to a huge one" {

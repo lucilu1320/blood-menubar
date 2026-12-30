@@ -10,6 +10,8 @@ extern service Peek {
     @objc("isEnabled") fn enabled(item: Obj) -> bool
     @objc("isSeparatorItem") fn separator(item: Obj) -> bool
     @objc("submenu") fn submenu(item: Obj) -> Option<Obj>
+    @objc("isHidden") fn hidden(layer: Obj) -> bool
+    @objc("cornerRadius") fn radius(layer: Obj) -> f64
     @objc("isTemplate") fn template(image: Obj) -> bool
     @objc("performActionForItemAtIndex:") fn click(menu: Obj, i: i64)
 }
@@ -62,6 +64,22 @@ test "every color makes a colored icon, and Auto leaves it to the menu bar" {
             assert !Peek.template(colored(plain, c))
         }
         assert Peek.template(plain)
+    }
+}
+
+test "a pill has round ends inside the button, and hides again" {
+    provide { Mac, Peek } {
+        let pool = Mac.pool_push()
+        defer Mac.pool_pop(pool)
+        let pill = Mac.new(Mac.layer_class())
+        defer Mac.release(pill)
+        let size = Rect { x: 0.0, y: 0.0, w: 77.0, h: 22.0 }
+        for c in [Color.Auto, Color.Red, Color.Blue] {
+            shape(pill, size, .Some(c))
+            assert !Peek.hidden(pill) && Peek.radius(pill) == 10.0 && Mac.frame(pill).h == 20.0 && Mac.frame(pill).w == 77.0
+        }
+        shape(pill, size, .None)
+        assert Peek.hidden(pill)
     }
 }
 

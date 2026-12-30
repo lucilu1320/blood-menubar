@@ -31,7 +31,7 @@ It's written only in Blood, with no Objective-C files, no `std.Unsafe` and no ot
 
 ```sh
 blood new water && cd water
-blood pkg add github:lucilu1320/blood-menubar@v0.2.0 --name menubar --allow-ffi
+blood pkg add github:lucilu1320/blood-menubar@v0.3.0 --name menubar --allow-ffi
 ```
 
 Replace `main.blood` with the example above, then run it:
@@ -49,6 +49,7 @@ blood run
 | `bar.title("212 GB")` | Text in the menu bar |
 | `bar.icon("internaldrive")` | Icon in the menu bar, by its [SF Symbols](https://developer.apple.com/sf-symbols/) name |
 | `bar.icon("bolt", color: .Red)` | The same in color: `.Red`, `.Orange`, `.Yellow`, `.Green`, `.Blue` or `.Purple` |
+| `bar.pill(.Red)` | A pill around the icon and text, for when something needs attention |
 | `if bar.item("Refresh") { .. }` | A row to click |
 | `bar.menu("Size") { mut bar => .. }` | A row that opens another menu |
 | `bar.link("Website", "https://example.com")` | A row that opens a URL: a web page, `file://` path or settings pane |
@@ -57,6 +58,8 @@ blood run
 | `bar.separator()` | A line |
 | `bar.quit("Quit")` | A row that ends the app, with ⌘Q |
 | `bar.stop()` | Ends the app from your code |
+
+<img src="docs/pill.png" width="312" alt="Free Space with plenty of space left, and in a red pill at 2.3 GB">
 
 `item`, `menu` and `link` also take `ticked: true`, `enabled: false`, `icon: "bolt"` and `key: "r"` (for ⌘R).
 
@@ -110,7 +113,7 @@ Move the app to your Applications folder before you turn on starting at login. I
 
 ## Example
 
-[Free Space](examples/freespace/main.blood) shows how much disk space is left. Its icon turns orange when less than a tenth is free, and red below a twentieth.
+[Free Space](examples/freespace/main.blood) shows how much disk space is left. It turns into an orange pill when less than a tenth is free, and a red one below a twentieth.
 
 ```sh
 git clone https://github.com/lucilu1320/blood-menubar && cd blood-menubar
@@ -120,4 +123,6 @@ open "Free Space.app"
 
 ## License
 
-[MIT](LICENSE). Blood is in early pre-alpha and changes often, so an update can break this package until it catches up.
+[MIT](LICENSE).
+
+Blood itself is in early pre-alpha and changes often, so a new release can break this package until it catches up. It's tested against the newest Blood release every day. If something doesn't work, please [open an issue](https://github.com/lucilu1320/blood-menubar/issues) with your `blood --version`.

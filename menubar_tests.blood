@@ -29,6 +29,12 @@ test "an icon has the menu bar's own color unless it is given one" {
     assert bar.color == .Blue && bar.show() == "(drop, Color.Blue) "
 }
 
+test "a pill shows only when it is drawn" {
+    assert look({ mut b => b.title("Hi") }).pill is .None
+    let bar = look { mut b => b.title("2.3 GB"); b.pill(.Red) }
+    assert bar.pill == .Some(Color.Red) && bar.show() == "2.3 GB [Color.Red pill]"
+}
+
 test "only the pressed row answers true, and the bar is drawn again after it" {
     let n: u64 = 0
     let bar = press("Add") { mut b =>

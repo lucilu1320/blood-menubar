@@ -4,6 +4,11 @@ namespace menubar
 @derive(Copy)
 @repr(transparent) pub struct Obj { priv raw: u64 }
 
+@derive(Copy)
+@repr(C) pub struct Size { priv w: f64, priv h: f64 }
+@derive(Copy)
+@repr(C) pub struct Rect { priv x: f64, priv y: f64, priv w: f64, priv h: f64 }
+
 /// The macOS calls behind a menu bar item. Provide `Mac` in `main`.
 pub extern service Mac {
     priv fn pool_push() -> Obj = "objc_autoreleasePoolPush"
@@ -39,7 +44,24 @@ pub extern service Mac {
     @objc("processName") priv fn process_name(p: Obj) -> Obj
     @objc_class("NSImage") priv fn image_class() -> Obj
     @objc("imageWithSystemSymbolName:accessibilityDescription:") priv fn symbol(c: Obj, name: Obj, label: Obj) -> Option<Obj>
+    @objc("setLength:") priv fn set_length(item: Obj, length: f64)
+    @objc("fittingSize") priv fn fitting(view: Obj) -> Size
+    @objc("frame") priv fn frame(view: Obj) -> Rect
+    @objc("setWantsLayer:") priv fn set_wants_layer(view: Obj, on: bool)
+    @objc("layer") priv fn layer(view: Obj) -> Option<Obj>
+    @objc_class("CALayer") priv fn layer_class() -> Obj
+    @objc("addSublayer:") priv fn add_layer(on: Obj, layer: Obj)
+    @objc("setHidden:") priv fn set_hidden(layer: Obj, on: bool)
+    @objc("setFrame:") priv fn set_frame(layer: Obj, move frame: Rect)
+    @objc("setCornerRadius:") priv fn set_radius(layer: Obj, radius: f64)
+    @objc("setBorderWidth:") priv fn set_border(layer: Obj, width: f64)
+    @objc("setBorderColor:") priv fn set_border_color(layer: Obj, color: Obj)
+    @objc("setBackgroundColor:") priv fn set_fill(layer: Obj, color: Obj)
+
     @objc_class("NSColor") priv fn color_class() -> Obj
+    @objc("labelColor") priv fn label(c: Obj) -> Obj
+    @objc("colorWithAlphaComponent:") priv fn faded(color: Obj, alpha: f64) -> Obj
+    @objc("CGColor") priv fn cg(color: Obj) -> Obj
     @objc("systemRedColor") priv fn red(c: Obj) -> Obj
     @objc("systemOrangeColor") priv fn orange(c: Obj) -> Obj
     @objc("systemYellowColor") priv fn yellow(c: Obj) -> Obj
@@ -95,6 +117,10 @@ pub extern service Mac {
 @derive(Copy)
 pub struct Options { pub every: u64 = 0 }
 
+/// The length that makes a menu bar item as wide as what's in it.
+priv const FIT: f64 = -1.0
+/// Extra space at each end of a pill, so its round ends don't touch the icon or text.
+priv const PILL_MARGIN: f64 = 6.0
 priv const LOGIN_ON: i64 = 1
 priv const LOGIN_NEEDS_APPROVAL: i64 = 2
 
@@ -112,9 +138,16 @@ priv fn symbol(name: str) -> Option<Obj> needs { Mac } {
 
 /// `image` in `color`, instead of the black or white of the menu bar.
 priv fn colored(image: Obj, color: Color) -> Obj needs { Mac } {
+    if color == .Auto { return image }
+    let .Some(out) = Mac.with_look(image, Mac.symbol_look(Mac.symbol_look_class(), paint(color))) else { return image }
+    Mac.set_template(out, false)
+    out
+}
+
+priv fn paint(color: Color) -> Obj needs { Mac } {
     let c = Mac.color_class()
-    let paint = match color {
-        .Auto => return image
+    match color {
+        .Auto => Mac.label(c)
         .Red => Mac.red(c)
         .Orange => Mac.orange(c)
         .Yellow => Mac.yellow(c)
@@ -122,9 +155,17 @@ priv fn colored(image: Obj, color: Color) -> Obj needs { Mac } {
         .Blue => Mac.blue(c)
         .Purple => Mac.purple(c)
     }
-    let .Some(out) = Mac.with_look(image, Mac.symbol_look(Mac.symbol_look_class(), paint)) else { return image }
-    Mac.set_template(out, false)
-    out
+}
+
+/// Shapes `pill` to fill a button of `size`, or hides it.
+priv fn shape(pill: Obj, size: Rect, color: Option<Color>) needs { Mac } {
+    Mac.set_hidden(pill, color is .None)
+    let .Some(c) = color else { return }
+    Mac.set_frame(pill, Rect { x: 0.0, y: 1.0, w: size.w, h: size.h - 2.0 })
+    Mac.set_radius(pill, (size.h - 2.0) / 2.0)
+    Mac.set_border(pill, 1.0)
+    Mac.set_border_color(pill, Mac.cg(Mac.faded(paint(c), 0.55)))
+    Mac.set_fill(pill, Mac.cg(Mac.faded(paint(c), 0.18)))
 }
 
 /// Fills `menu` with the rows from `at` that share its depth, and answers where it stopped.
@@ -178,13 +219,16 @@ priv fn switch_login() needs { Mac } {
 }
 
 /// Shows `bar` in the menu bar.
-priv fn show(bar: Bar, button: Obj, menu: Obj, clicked: Obj) needs { Mac } {
+priv fn show(bar: Bar, item: Obj, pill: Obj, menu: Obj, clicked: Obj) needs { Mac } {
+    let button = Mac.button(item)
     let image = symbol(bar.icon).map { move i => colored(i, bar.color) }
     // With nothing to show the item would be invisible, so a mistyped icon shows its name.
     let title = if bar.title.is_empty() && image is .None { bar.icon } else { bar.title }
     Mac.set_image(button, image)
     Mac.set_image_position(button, if title.is_empty() { 1 } else { 7 })
     Mac.set_title(button, text(title))
+    Mac.set_length(item, if bar.pill is .None { FIT } else { Mac.fitting(button).w + PILL_MARGIN * 2.0 })
+    shape(pill, Mac.frame(button), bar.pill)
     Mac.clear_menu(menu)
     if !bar.rows.is_empty() { let _ = fill(menu, bar.rows, 0, clicked) }
 }
@@ -203,10 +247,14 @@ pub fn run(o: Options = Options {}, draw: (mut Bar) -> () fails E) needs { Mac }
     defer Mac.release(menu)
     let app = Mac.shared_app(Mac.app_class())
     let _ = Mac.set_policy(app, 1)
-    let item = Mac.status_item(Mac.system_bar(Mac.bar_class()), -1.0)
+    let item = Mac.status_item(Mac.system_bar(Mac.bar_class()), FIT)
     let button = Mac.button(item)
     // Digits of one width keep the item from jumping about as a number changes.
     Mac.set_font(button, Mac.digit_font(Mac.font_class(), 0.0, 0.0))
+    Mac.set_wants_layer(button, true)
+    let pill = Mac.new(Mac.layer_class())
+    defer Mac.release(pill)
+    if Mac.layer(button) is .Some(l) { Mac.add_layer(l, pill) }
     Mac.set_menu(item, menu)
     Mac.launched(app)
 
@@ -237,7 +285,7 @@ pub fn run(o: Options = Options {}, draw: (mut Bar) -> () fails E) needs { Mac }
             let next = new_bar(.None)
             draw(mut next)?
             bar = move next
-            show(bar, button, menu, clicked)
+            show(bar, item, pill, menu, clicked)
             // Counted from the end of the drawing, so a slow one still leaves time for clicks.
             due = std.perf.now_ns() + wait
             stale = false

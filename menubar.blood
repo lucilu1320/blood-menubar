@@ -47,6 +47,7 @@ pub struct Bar {
     pub title: str
     pub icon: str
     pub color: Color
+    pub pill: Option<Color>
     pub rows: Vec<Row>
     pub running: bool
     priv above: Vec<str>
@@ -54,7 +55,7 @@ pub struct Bar {
 }
 
 priv fn new_bar(move hit: Option<Hit>) -> Bar {
-    Bar { title: "", icon: "", color: .Auto, rows: [], running: true, above: [], hit: move hit }
+    Bar { title: "", icon: "", color: .Auto, pill: .None, rows: [], running: true, above: [], hit: move hit }
 }
 
 /// Adds a row and says whether it was clicked.
@@ -79,6 +80,9 @@ pub fn Bar.icon(mut b: Bar, symbol: str, look: IconLook = IconLook {}) {
     b.icon = symbol.clone()
     b.color = look.color
 }
+
+/// Puts the icon and title in a pill, for the moments that need to be noticed.
+pub fn Bar.pill(mut b: Bar, color: Color) { b.pill = .Some(color) }
 
 /// A row to click. Answers `true` once for each click.
 pub fn Bar.item(mut b: Bar, text: str, look: Look = Look {}) -> bool { b.add(.Item, text, look) }
@@ -129,7 +133,8 @@ pub fn press(path: str, draw: (mut Bar) -> () fails E) -> Bar fails E {
 /// The bar and its menu as text, for tests.
 pub fn Bar.show(b: Bar) -> str {
     let color = if b.color == .Auto { "" } else { ", ${b.color}" }
-    let lines: Vec<str> = [if b.icon.is_empty() { b.title.clone() } else { "(${b.icon}$color) ${b.title}" }]
+    let pill = if b.pill is .Some(c) { " [$c pill]" } else { "" }
+    let lines: Vec<str> = ["${if b.icon.is_empty() { "" } else { "(${b.icon}$color) " }}${b.title}$pill"]
     for r in b.rows {
         let text = match r.kind {
             .Separator => "---"

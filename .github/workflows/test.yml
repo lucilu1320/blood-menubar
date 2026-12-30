@@ -1,0 +1,27 @@
+name: Test
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 6 * * *" # Blood changes often, so try its newest release each day
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Blood
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
+          sh install.sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: blood --version && blood check && blood lint
+      - run: blood test
+      - name: Build the example app
+        run: |
+          ICON=examples/freespace/icon.png sh app.sh freespace.main "Free Space" org.example.freespace
+          codesign --verify --strict "Free Space.app"

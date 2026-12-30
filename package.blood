@@ -1,6 +1,6 @@
 Package {
     name: "menubar"
-    version: "0.2.0"
+    version: "0.3.0"
     caps: []
     ffi: Ffi {
         symbols: [
@@ -10,7 +10,9 @@ Package {
             "NSStatusBar", "systemStatusBar", "statusItemWithLength:", "button", "setMenu:", "setImagePosition:",
             "NSFont", "monospacedDigitSystemFontOfSize:weight:", "setFont:",
             "NSImage", "imageWithSystemSymbolName:accessibilityDescription:", "setImage:",
-            "NSColor", "systemRedColor", "systemOrangeColor", "systemYellowColor", "systemGreenColor", "systemBlueColor", "systemPurpleColor",
+            "setLength:", "fittingSize", "frame", "setWantsLayer:", "layer", "CALayer", "addSublayer:", "setHidden:", "setFrame:",
+            "setCornerRadius:", "setBorderWidth:", "setBorderColor:", "setBackgroundColor:",
+            "NSColor", "labelColor", "colorWithAlphaComponent:", "CGColor", "systemRedColor", "systemOrangeColor", "systemYellowColor", "systemGreenColor", "systemBlueColor", "systemPurpleColor",
             "NSImageSymbolConfiguration", "configurationWithHierarchicalColor:", "imageWithSymbolConfiguration:", "setTemplate:",
             "NSString", "stringWithUTF8String:", "NSProcessInfo", "processInfo", "processName",
             "NSMenu", "new", "addItem:", "removeAllItems", "setAutoenablesItems:",
@@ -21,8 +23,8 @@ Package {
             "NSBundle", "mainBundle", "bundleIdentifier",
             "SMAppService", "mainAppService", "status", "registerAndReturnError:", "unregisterAndReturnError:", "openSystemSettingsLoginItems",
             // Read back by mac_tests.blood.
-            "numberOfItems", "itemAtIndex:", "title", "isEqualToString:", "state", "isEnabled", "isSeparatorItem", "isTemplate", "submenu", "performActionForItemAtIndex:",
+            "numberOfItems", "itemAtIndex:", "title", "isEqualToString:", "state", "isEnabled", "isSeparatorItem", "isTemplate", "isHidden", "cornerRadius", "submenu", "performActionForItemAtIndex:",
         ]
-        macos: Link { frameworks: ["AppKit", "ServiceManagement"] }
+        macos: Link { frameworks: ["AppKit", "QuartzCore", "ServiceManagement"] }
     }
 }
