@@ -1,4 +1,4 @@
-/// Put a Blood app in the Mac menu bar. Describe what it shows; a clicked row answers `true`.
+/// Put a Blood app in the menu bar on a Mac, or in the tray on Windows and Linux. Describe what it shows; a clicked row answers `true`.
 namespace menubar
 
 /// What a menu row does.

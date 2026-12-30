@@ -2,7 +2,7 @@
 
 A package for making menu bar apps in [Blood](https://github.com/anomalyco/blood). You write what your app shows, and it does the rest.
 
-It works on **Mac**, and on **Windows** as an experiment, where apps appear next to the clock. Linux comes next.
+The same code works on **Mac**, **Windows** and **Linux**. Mac is the most tested. Windows and Linux are new, so tell me how they go.
 
 <img src="docs/free-space.png" width="312" alt="The Free Space example: a drive icon and 240 GB in the menu bar, with its menu open below">
 
@@ -42,11 +42,11 @@ pub fn main() {
 
 This one counts glasses of water. You describe what the menu bar shows, and a clicked row answers `true`. There are no callbacks, message types or cleanup.
 
-It's written only in Blood, with no C or Objective-C files, no `std.Unsafe` and no other packages.
+It's written only in Blood, with no C or Objective-C files, no `std.Unsafe` and no other packages or libraries to install.
 
 ## Get started
 
-You need a Mac with Apple silicon and macOS 15 or later, or a 64-bit Windows 10 or 11 PC. For a PC, read [On Windows](#on-windows) too.
+You need a Mac with Apple silicon and macOS 15 or later, a 64-bit Windows 10 or 11 PC, or Linux. Read [On Windows](#on-windows) or [On Linux](#on-linux) too.
 
 ### With a coding agent
 
@@ -61,7 +61,7 @@ The app should show how many glasses of water I drank today.
 
 ### By hand
 
-These steps are for a Mac.
+These steps are for a Mac. On Linux only step 1 is different.
 
 **1. Install Blood**, a new programming language that makes small, fast programs. Skip this if `blood --version` says 0.0.28 or later. It needs Apple's command line tools: if you don't have them, run `xcode-select --install` first.
 
@@ -74,7 +74,7 @@ echo 'export PATH="$HOME/.blood/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
 
 ```sh
 blood new water && cd water
-blood pkg add github:lucilu1320/blood-menubar@v0.4.0 --name menubar --allow-ffi
+blood pkg add github:lucilu1320/blood-menubar@v0.5.0 --name menubar --allow-ffi
 ```
 
 **3. Replace `main.blood`** with the example above, then run it:
@@ -128,6 +128,8 @@ The same code runs on Windows, with a few differences:
 - **These icon names work,** with or without `.fill`: `arrow.clockwise` `bell` `bolt` `calendar` `camera` `checkmark` `clock` `cloud` `drop` `envelope` `exclamationmark.triangle` `externaldrive` `flag` `folder` `gear` `globe` `heart` `house` `internaldrive` `link` `lock` `magnifyingglass` `message` `mic` `moon` `music.note` `pause` `person` `photo` `play` `star` `sun.max` `terminal` `timer` `trash` `wifi` `xmark`
 - **`icon` and `key` on a row** do nothing yet.
 
+To see it without installing anything, download **Free-Space-Windows.exe** from the [latest release](https://github.com/lucilu1320/blood-menubar/releases/latest). Windows may warn about it, because it isn't signed.
+
 To install Blood, follow its [Windows guide](https://github.com/anomalyco/blood/blob/dev/docs/windows-bootstrap.md#install-it). It needs LLVM and Visual Studio Build Tools. Then make a project as on a Mac, and build it:
 
 ```powershell
@@ -137,6 +139,28 @@ blood build water.main -o water.exe
 To leave out the black console window, and give the program an icon, copy the `windows` lines from [Free Space's `package.blood`](examples/freespace/package.blood).
 
 It's tested on Windows Server 2025, which has the same desktop as Windows 11. If you try it on Windows 10 or 11, please [say how it went](https://github.com/lucilu1320/blood-menubar/issues).
+
+## On Linux
+
+<img src="docs/linux.png" width="260" alt="Free Space on Ubuntu, with 90 GB beside the icon and its menu open">
+
+It works on desktops that show app icons, such as Ubuntu, KDE and Xfce. Plain GNOME needs the [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/), which Ubuntu has built in.
+
+- **Text beside the icon** shows on Ubuntu and GNOME. Elsewhere it shows when you point at the icon.
+- **A colored icon or pill** becomes a square in that color.
+- **Icons come from your desktop's theme.** The names listed for Windows work, and so does any name from the theme, such as `folder-music-symbolic`.
+- **`key` on a row** does nothing yet.
+- **`bar.link`** opens web pages, but not `file://` paths.
+
+To install Blood, you need Clang 16 or later:
+
+```sh
+sudo apt install clang
+curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh
+echo 'export PATH="$HOME/.blood/bin:$PATH"' >> ~/.bashrc && source ~/.bashrc
+```
+
+It's tested on Ubuntu 26.04 and Xfce. KDE hasn't been tried yet.
 
 ## Test your menu
 
@@ -178,7 +202,7 @@ Move the app to your Applications folder before you turn on starting at login. I
 
 ## Try the example app
 
-These steps are for a Mac. Free Space shows how much disk space is left. It turns into an orange pill when less than a tenth is free, and a red one below a twentieth.
+Free Space shows how much disk space is left. These steps are for a Mac. Elsewhere, build it with `blood build freespace.main`. It turns into an orange pill when less than a tenth is free, and a red one below a twentieth.
 
 ```sh
 git clone https://github.com/lucilu1320/blood-menubar && cd blood-menubar
@@ -194,4 +218,4 @@ Change `menubar.Mac` to `menubar.Host`. Nothing else is different.
 
 [MIT](LICENSE).
 
-Blood itself is in early pre-alpha and changes often, so a new release can break this package until it catches up. It's tested against the newest Blood release every day, on Mac and Windows. If something doesn't work, please [open an issue](https://github.com/lucilu1320/blood-menubar/issues) with your `blood --version`.
+Blood itself is in early pre-alpha and changes often, so a new release can break this package until it catches up. It's tested against the newest Blood release every day, on Mac, Windows and Linux. If something doesn't work, please [open an issue](https://github.com/lucilu1320/blood-menubar/issues) with your `blood --version`.

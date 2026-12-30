@@ -1,0 +1,160 @@
+/// Just enough of the D-Bus message format for a tray icon and its menu.
+/// Each value starts at a multiple of its own size, counted from the start of the message.
+namespace menubar
+
+priv const CALL: u8 = 1
+priv const REPLY: u8 = 2
+priv const ERROR: u8 = 3
+priv const SIGNAL: u8 = 4
+
+/// Longer messages than this are refused. Nothing here needs more than a few kilobytes.
+priv const MAX_MESSAGE: u64 = 16_000_000
+
+/// What a message is and where it goes. Empty parts are left out.
+@derive(Eq, Show)
+priv struct Head {
+    kind: u8 = 1
+    path: str = ""
+    of: str = ""
+    member: str = ""
+    error: str = ""
+    to: str = ""
+    from: str = ""
+    sig: str = ""
+    reply: u32 = 0
+    serial: u32 = 0
+}
+
+@derive(Eq, Show)
+priv struct Message { head: Head, body: Vec<u8> }
+
+priv fn pad(mut b: Vec<u8>, to: u64) { while b.len() % to != 0 { b.push(0) } }
+
+priv fn put_u32(mut b: Vec<u8>, v: u32) {
+    pad(mut b, 4)
+    for i in 0..4u32 { b.push((v >> i * 8).to_u8()) }
+}
+
+priv fn put_bool(mut b: Vec<u8>, v: bool) { put_u32(mut b, if v { 1 } else { 0 }) }
+
+/// Text, or an object path.
+priv fn put_str(mut b: Vec<u8>, s: str) {
+    let clean = s.replace("\0", "")
+    put_u32(mut b, clean.len().to_u32())
+    b.append_copy(std.bytes.of_str(clean))
+    b.push(0)
+}
+
+/// The type of what follows, such as `s` for text.
+priv fn put_sig(mut b: Vec<u8>, s: str) {
+    b.push(s.len().to_u8())
+    b.append_copy(std.bytes.of_str(s))
+    b.push(0)
+}
+
+/// A list. `each` adds its items, which start at multiples of `size`.
+priv fn put_list(mut b: Vec<u8>, size: u64, each: (mut Vec<u8>) -> ()) {
+    put_u32(mut b, 0)
+    let at = b.len() - 4
+    pad(mut b, size)
+    let start = b.len()
+    each(mut b)
+    let n = (b.len() - start).to_u32()
+    for i in 0..4u32 { b[at + i.to_u64()] = (n >> i * 8).to_u8() }
+}
+
+/// Values with their type in front, for places that take any type.
+priv fn any_text(mut b: Vec<u8>, v: str) { put_sig(mut b, "s"); put_str(mut b, v) }
+priv fn any_flag(mut b: Vec<u8>, v: bool) { put_sig(mut b, "b"); put_bool(mut b, v) }
+priv fn any_number(mut b: Vec<u8>, v: u32) { put_sig(mut b, "i"); put_u32(mut b, v) }
+
+/// The name of an entry in a table. Its value follows, with its type.
+priv fn put_key(mut b: Vec<u8>, name: str) { pad(mut b, 8); put_str(mut b, name) }
+
+/// The bytes of a whole message.
+priv fn packed(h: Head, body: Vec<u8>) -> Vec<u8> {
+    let b: Vec<u8> = ['l', h.kind, 0, 1]
+    put_u32(mut b, body.len().to_u32())
+    put_u32(mut b, h.serial)
+    put_list(mut b, 8) { mut b =>
+        for (code, sig, v) in [(1u8, "o", h.path.clone()), (2, "s", h.of.clone()), (3, "s", h.member.clone()), (4, "s", h.error.clone()), (6, "s", h.to.clone()), (7, "s", h.from.clone())] {
+            if !v.is_empty() { pad(mut b, 8); b.push(code); put_sig(mut b, sig); put_str(mut b, v) }
+        }
+        if h.reply != 0 { pad(mut b, 8); b.push(5); put_sig(mut b, "u"); put_u32(mut b, h.reply) }
+        if !h.sig.is_empty() { pad(mut b, 8); b.push(8); put_sig(mut b, "g"); put_sig(mut b, h.sig) }
+    }
+    pad(mut b, 8)
+    b.append_copy(body)
+    b
+}
+
+/// Reads values from `b`, starting at `at`. Anything past the end is `Malformed`.
+priv fn get_u8(b: Vec<u8>, mut at: u64) -> u8 fails { std.Malformed } {
+    if at >= b.len() { fail std.Malformed { at } }
+    at += 1
+    b[at - 1]
+}
+
+priv fn skip_to(mut at: u64, size: u64) { while at % size != 0 { at += 1 } }
+
+priv fn get_u32(b: Vec<u8>, mut at: u64) -> u32 fails { std.Malformed } {
+    skip_to(mut at, 4)
+    let v: u32 = 0
+    for i in 0..4u32 { v = v | get_u8(b, mut at)?.to_u32() << i * 8 }
+    v
+}
+
+priv fn get_text(b: Vec<u8>, mut at: u64, n: u64) -> str fails { std.Malformed } {
+    if n >= b.len() || at + n >= b.len() { fail std.Malformed { at } }
+    let s = std.text.from_utf8_slice(b.view_of()[at..at + n])?
+    at += n + 1
+    s
+}
+
+priv fn get_str(b: Vec<u8>, mut at: u64) -> str fails { std.Malformed } {
+    let n = get_u32(b, mut at)?.to_u64()
+    get_text(b, mut at, n)?
+}
+
+priv fn get_sig(b: Vec<u8>, mut at: u64) -> str fails { std.Malformed } {
+    let n = get_u8(b, mut at)?.to_u64()
+    get_text(b, mut at, n)?
+}
+
+/// Takes the first whole message off the front of `b`, or `None` if it hasn't all arrived.
+priv fn take_message(mut b: Vec<u8>) -> Option<Message> fails { std.Malformed } {
+    if b.len() < 16 { return .None }
+    if b[0] != 'l' { fail std.Malformed { at: 0 } }
+    let at: u64 = 4
+    let size = get_u32(b, mut at)?.to_u64()
+    let h = Head { kind: b[1], serial: get_u32(b, mut at)? }
+    let fields = get_u32(b, mut at)?.to_u64()
+    if size > MAX_MESSAGE || fields > MAX_MESSAGE { fail std.Malformed { at } }
+    let end = at + fields
+    let body = (end + 7) / 8 * 8
+    if b.len() < body + size { return .None }
+    while at < end {
+        skip_to(mut at, 8)
+        let code = get_u8(b, mut at)?
+        match get_sig(b, mut at)? {
+            "u" => { let v = get_u32(b, mut at)?; if code == 5 { h.reply = v } }
+            "g" => h.sig = get_sig(b, mut at)?
+            "s" | "o" => {
+                let v = get_str(b, mut at)?
+                match code {
+                    1 => h.path = v
+                    2 => h.of = v
+                    3 => h.member = v
+                    4 => h.error = v
+                    6 => h.to = v
+                    7 => h.from = v
+                    _ => {}
+                }
+            }
+            _ => fail std.Malformed { at }
+        }
+    }
+    let out = Message { head: h, body: b.view_of()[body..body + size].to_vec() }
+    b = b.view_of()[body + size..].to_vec()
+    .Some(out)
+}

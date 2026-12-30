@@ -17,6 +17,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with: { persist-credentials: false }
       - name: Install Blood
         run: |
           curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
@@ -33,6 +34,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with: { persist-credentials: false }
       - name: Install Blood
         shell: pwsh
         run: |
@@ -49,3 +51,19 @@ jobs:
           Start-Sleep 5
           if ($p.HasExited) { throw "it stopped with code $($p.ExitCode)" }
           $p.Kill()
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - name: Install Blood
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
+          sh install.sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: blood --version && blood check
+      - run: blood test
+      - run: blood build freespace.main -o freespace
+      - name: Run the example app
+        run: timeout 5 dbus-run-session ./freespace || [ $? = 124 ]

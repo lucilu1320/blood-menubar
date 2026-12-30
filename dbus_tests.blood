@@ -1,0 +1,52 @@
+namespace menubar
+
+test "a message is laid out as the D-Bus specification says" {
+    let body: Vec<u8> = []
+    put_str(mut body, "hi")
+    let b = packed(Head { path: "/a", member: "M", sig: "s", serial: 7 }, body)
+    assert b == [
+        'l', 1, 0, 1, 7, 0, 0, 0, 7, 0, 0, 0, 39, 0, 0, 0
+        1, 1, 'o', 0, 2, 0, 0, 0, '/', 'a', 0, 0, 0, 0, 0, 0
+        3, 1, 's', 0, 1, 0, 0, 0, 'M', 0, 0, 0, 0, 0, 0, 0
+        8, 1, 'g', 0, 1, 's', 0, 0
+        2, 0, 0, 0, 'h', 'i', 0
+    ]
+}
+
+test "messages come back as they were sent, however they are cut up" (seed: u64, mut random: std.Tape) {
+    let sent: Vec<Message> = []
+    let bytes: Vec<u8> = []
+    for i in 0..random.pick(4) + 1 {
+        let body: Vec<u8> = Vec.filled(random.pick(40), 9)
+        let h = Head { kind: 4, path: "/p", of: "a.b", member: "Näin", to: if i == 1 { "x" } else { "" }, sig: "ay", serial: (i + 1).to_u32(), reply: i.to_u32() }
+        bytes.append_copy(packed(h, body))
+        sent.push(Message { head: h, body })
+    }
+    let got: Vec<Message> = []
+    let inbox: Vec<u8> = []
+    let cut = random.pick(30) + 1
+    let at: u64 = 0
+    while at < bytes.len() {
+        let end = std.num.min(at + cut, bytes.len())
+        inbox.append_copy(bytes.view_of()[at..end].to_vec())
+        at = end
+        while take_message(mut inbox)? is .Some(m) { got.push(m.clone()) }
+    }
+    assert got == sent && inbox.is_empty()
+}
+
+test "broken bytes are refused or waited for, and never read past the end" (seed: u64, mut random: std.Tape) {
+    let b = packed(Head { path: "/p", of: "a.b", member: "M", sig: "s", serial: 1 }, [1, 0, 0, 0, 'x', 0])
+    for _ in 0..random.pick(6) + 1 { let at = random.pick(b.len()); b[at] = random.pick(256).to_u8() }
+    b.truncate(random.pick(b.len()) + 1)
+    let n = b.len()
+    let read = try take_message(mut b)
+    assert b.len() <= n
+    if read is .Ok(.Some(m)) { let at: u64 = 0; let _ = try get_str(m.body, mut at) }
+}
+
+test "a list knows its length, not counting the space before its first item" {
+    let b: Vec<u8> = []
+    put_list(mut b, 8) { mut b => put_key(mut b, "a"); any_flag(mut b, true) }
+    assert b == [16, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 'a', 0, 1, 'b', 0, 0, 0, 0, 1, 0, 0, 0]
+}

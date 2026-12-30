@@ -1,33 +1,5 @@
-/// Free disk space in the menu bar, or on Windows in the notification area.
+/// Free disk space in the menu bar, or in the tray on Windows and Linux.
 namespace freespace
-
-/// `struct statvfs` on macOS.
-@repr(C)
-@derive(Copy)
-struct Volume {
-    block: u64 = 0, unit: u64 = 0, blocks: u32 = 0, unused: u32 = 0, free: u32 = 0, files: u32 = 0
-    files_unused: u32 = 0, files_free: u32 = 0, id: u64 = 0, flags: u64 = 0, name_max: u64 = 0
-}
-
-extern service Disk {
-    @target(os: "macos") fn statvfs(path: std.ffi.CStr, mut v: Volume) -> i32 fails { std.os.Errno } = "statvfs"
-    @target(os: "windows") fn space(@ptr folder: [u16], mut free: u64, mut total: u64, unused: u64) -> i32 = "GetDiskFreeSpaceExW"
-}
-
-/// The bytes free, and the bytes in all.
-fn disk() -> (u64, u64) needs { Disk } fails { std.os.Errno } {
-    if std.os.target() is .Windows {
-        let free: u64 = 0
-        let total: u64 = 0
-        let drive = std.sys.utf8_to_utf16_nul("C:\\")
-        let _ = Disk.space(drive.view_of(), mut free, mut total, 0)
-        (free, total)
-    } else {
-        let v = Volume {}
-        let _ = Disk.statvfs(c"/", mut v)?
-        (v.free.to_u64() * v.unit, v.blocks.to_u64() * v.unit)
-    }
-}
 
 /// Sizes the way Finder counts them, in thousands: `2.3 GB`, `240 GB`, `1.8 TB`.
 fn size(bytes: u64) -> str {
@@ -46,7 +18,11 @@ fn draw(mut bar: menubar.Bar, free: u64, total: u64) {
     if color != .Auto { bar.pill(color) }
     bar.title(size(free))
     bar.note("${size(free)} free of ${size(total)}")
-    bar.link("Open Storage Settings", if std.os.target() is .Windows { "ms-settings:storagesense" } else { "x-apple.systempreferences:com.apple.settings.Storage" })
+    match std.os.target() {
+        .MacOs => bar.link("Open Storage Settings", "x-apple.systempreferences:com.apple.settings.Storage")
+        .Windows => bar.link("Open Storage Settings", "ms-settings:storagesense")
+        _ => {}
+    }
     bar.separator()
     bar.login("Start at Login")
     bar.quit("Quit Free Space")
@@ -62,10 +38,9 @@ pub fn main() fails { std.os.Errno } {
 }
 
 test "shows the space left" {
-    assert menubar.look({ mut b => draw(mut b, 212_400_000_000, 926_000_000_000) }).show() == """
+    assert menubar.look({ mut b => draw(mut b, 212_400_000_000, 926_000_000_000) }).show().replace("Open Storage Settings\n", "") == """
         (internaldrive) 212 GB
         # 212 GB free of 926 GB
-        Open Storage Settings
         ---
         Start at Login
         Quit Free Space  ⌘Q

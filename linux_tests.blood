@@ -1,0 +1,54 @@
+/// The parts of the Linux half that need no Linux.
+namespace menubar
+
+test "a row keeps its number when the menu around it changes" {
+    let seen: Vec<Hit> = []
+    let one = look { mut b => for f in ["a", "b", "c"] { b.item(f) } }
+    assert number_rows(mut seen, one.rows) == [1, 2, 3]
+    let two = look { mut b => for f in ["c", "new", "a"] { b.item(f) } }
+    assert number_rows(mut seen, two.rows) == [3, 4, 1]
+    assert row_of(seen, two.rows, 3) == .Some(0u64) && row_of(seen, two.rows, 2) is .None
+    assert row_of(seen, two.rows, 0) is .None && row_of(seen, two.rows, 99) is .None
+}
+
+test "equal rows have numbers of their own" {
+    let seen: Vec<Hit> = []
+    let bar = look { mut b => for _ in 0..2u64 { b.item("Same") } }
+    assert number_rows(mut seen, bar.rows) == [1, 2] && row_of(seen, bar.rows, 2) == .Some(1u64)
+}
+
+priv fn bus_is(setting: str, user: u32, want: str, size: u32) {
+    let a = bus_address(setting, user)
+    let b = std.bytes.of_str(want)
+    for i in 0..b.len() { assert a.path[i] == b[i] }
+    assert a.path[b.len()] == 0 && address_size(a) == size
+}
+
+test "the bus is found where the desktop says, or in the usual place" {
+    bus_is("unix:path=/run/user/1000/bus", 1000, "/run/user/1000/bus", 21)
+    bus_is("unix:path=/tmp/x,guid=0123;unix:path=/other", 1, "/tmp/x", 9)
+    bus_is("", 501, "/run/user/501/bus", 20)
+    bus_is("unix:abstract=/tmp/dbus-A,guid=9", 1, "\0/tmp/dbus-A", 14)
+}
+
+test "a program with awkward letters in its path still starts at login" {
+    assert login_entry("/home/me/my app", "my app") == "[Desktop Entry]\nType=Application\nName=my app\nExec=\"/home/me/my app\"\n"
+    assert login_entry("/a$$b%c\"d", "x").contains("Exec=\"/a\\\\$$b%%c\\\\\"d\"")
+}
+
+test "every setting has a value, and unknown ones are refused" {
+    let bar = look { mut b => b.icon("bolt"); b.title("Hi"); b.note("Note") }
+    for name in item_settings() { let b: Vec<u8> = []; assert put_item(mut b, bar, "app", name) && b.len() > 3 }
+    for name in menu_settings() { let b: Vec<u8> = []; assert put_menu_setting(mut b, name) && b.len() > 3 }
+    let b: Vec<u8> = []
+    assert !put_item(mut b, bar, "app", "Nope") && !put_menu_setting(mut b, "Nope") && b.is_empty()
+}
+
+test "a colored icon or pill becomes a square in that color" {
+    assert alert(look({ mut b => b.icon("bolt") })) is .None
+    assert alert(look({ mut b => b.icon("bolt", color: .Red) })) == .Some(Color.Red)
+    assert alert(look({ mut b => b.icon("bolt"); b.pill(.Blue) })) == .Some(Color.Blue)
+    let px = swatch(.Red, 22)
+    let middle = (11 * 22 + 11) * 4
+    assert px.len() == 22 * 22 * 4 && px[middle] == 255 && px[middle + 1] == 255 && px[middle + 2] == 69 && px[0] < 255
+}
