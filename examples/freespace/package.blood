@@ -1,0 +1,6 @@
+Package {
+    name: "freespace"
+    version: "0.1.0"
+    deps: [Dep { name: "menubar", allow_ffi: true }]
+    ffi: Ffi { symbols: ["statvfs"] }
+}

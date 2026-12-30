@@ -1,0 +1,131 @@
+/// Put a Blood app in the Mac menu bar. Describe what it shows; a clicked row answers `true`.
+namespace menubar
+
+/// What a menu row does.
+@derive(Eq, Show)
+pub enum Kind { Item, Note, Separator, Menu, Link { url: str }, Login, Quit }
+
+/// How a row looks. `icon` is an SF Symbol name, and `key` a letter pressed with Command.
+/// Give a row an `id` if its text changes while the menu can be open.
+@derive(Eq, Show)
+pub struct Look {
+    pub ticked: bool = false
+    pub enabled: bool = true
+    pub icon: str = ""
+    pub key: str = ""
+    pub id: str = ""
+}
+
+@derive(Eq, Show)
+pub struct Row {
+    pub kind: Kind
+    pub text: str
+    pub depth: u64
+    /// The menus above this row and its own name, such as `Size > Large`.
+    pub path: str
+    pub look: Look
+}
+
+/// The row that was clicked: the one called `path`, after `skip` others with that name.
+priv struct Hit { path: str, skip: u64 }
+
+priv fn hit_at(rows: Vec<Row>, at: u64) -> Hit {
+    let skip: u64 = 0
+    for i in 0..at { if rows[i].path == rows[at].path { skip += 1 } }
+    Hit { path: rows[at].path.clone(), skip }
+}
+
+/// One drawing of the menu bar item and its menu.
+pub struct Bar {
+    pub title: str
+    pub icon: str
+    pub rows: Vec<Row>
+    pub running: bool
+    priv above: Vec<str>
+    priv hit: Option<Hit>
+}
+
+priv fn new_bar(move hit: Option<Hit>) -> Bar {
+    Bar { title: "", icon: "", rows: [], running: true, above: [], hit: move hit }
+}
+
+/// Adds a row and says whether it was clicked.
+priv fn Bar.add(mut b: Bar, kind: Kind, text: str, look: Look) -> bool {
+    let name = if look.id.is_empty() { text } else { look.id }
+    let path = if b.above.is_empty() { name.clone() } else { "${std.text.join(b.above, " > ")} > $name" }
+    let clicked = false
+    if look.enabled && b.hit is .Some(h) && h.path == path {
+        clicked = h.skip == 0
+        b.hit = if clicked { .None } else { .Some(Hit { path: path.clone(), skip: h.skip - 1 }) }
+    }
+    b.rows.push(Row { kind: kind.clone(), text: text.clone(), depth: b.above.len(), path, look: look.clone() })
+    clicked
+}
+
+/// The text in the menu bar.
+pub fn Bar.title(mut b: Bar, text: str) { b.title = text.clone() }
+
+/// The icon in the menu bar: an SF Symbol name, such as `internaldrive`.
+pub fn Bar.icon(mut b: Bar, symbol: str) { b.icon = symbol.clone() }
+
+/// A row to click. Answers `true` once for each click.
+pub fn Bar.item(mut b: Bar, text: str, look: Look = Look {}) -> bool { b.add(.Item, text, look) }
+
+/// A line of small text that can't be clicked.
+pub fn Bar.note(mut b: Bar, text: str) { let _ = b.add(.Note, text, Look {}) }
+
+pub fn Bar.separator(mut b: Bar) { let _ = b.add(.Separator, "", Look {}) }
+
+/// A row that opens a menu of its own.
+pub fn Bar.menu(mut b: Bar, text: str, draw: (mut Bar) -> () fails E) fails E {
+    let _ = b.add(.Menu, text, Look {})
+    b.above.push(text.clone())
+    draw(mut b)?
+    b.above.truncate(b.above.len() - 1)
+}
+
+/// A row that opens a web page, file or settings pane.
+pub fn Bar.link(mut b: Bar, text: str, url: str) { let _ = b.add(.Link { url: url.clone() }, text, Look {}) }
+
+/// A row that turns "start at login" on and off. It needs the program to be in an `.app`, and is
+/// off otherwise.
+pub fn Bar.login(mut b: Bar, text: str) { let _ = b.add(.Login, text, Look {}) }
+
+/// A row that ends `run`, with Command-Q.
+pub fn Bar.quit(mut b: Bar, text: str) { let _ = b.add(.Quit, text, Look { key: "q" }) }
+
+/// Ends `run` after this drawing.
+pub fn Bar.stop(mut b: Bar) { b.running = false }
+
+/// What `draw` shows, for tests.
+pub fn look(draw: (mut Bar) -> () fails E) -> Bar fails E {
+    let b = new_bar(.None)
+    draw(mut b)?
+    b
+}
+
+/// What `draw` shows after a click on `path`, such as `Quit` or `Size > Large`, for tests.
+pub fn press(path: str, draw: (mut Bar) -> () fails E) -> Bar fails E {
+    let b = new_bar(.Some(Hit { path: path.clone(), skip: 0 }))
+    draw(mut b)?
+    if b.running { look(draw)? } else { b }
+}
+
+/// The bar and its menu as text, for tests.
+pub fn Bar.show(b: Bar) -> str {
+    let lines: Vec<str> = [if b.icon.is_empty() { b.title.clone() } else { "(${b.icon}) ${b.title}" }]
+    for r in b.rows {
+        let text = match r.kind {
+            .Separator => "---"
+            .Note => "# ${r.text}"
+            .Menu => "${r.text} >"
+            _ => r.text.clone()
+        }
+        let indent = ""
+        for _ in 0..r.depth { indent.push("  ") }
+        let tick = if r.look.ticked { "✓ " } else { "" }
+        let key = if r.look.key.is_empty() { "" } else { "  ⌘${r.look.key.upper()}" }
+        lines.push("$indent$tick$text$key${if r.look.enabled { "" } else { " (off)" }}")
+    }
+    std.text.join(lines, "\n")
+}

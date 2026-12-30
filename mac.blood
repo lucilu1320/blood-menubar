@@ -1,0 +1,220 @@
+namespace menubar
+
+/// A pointer to an AppKit object, a class, a selector or an autorelease pool.
+@derive(Copy)
+@repr(transparent) pub struct Obj { priv raw: u64 }
+
+/// The macOS calls behind a menu bar item. Provide `Mac` in `main`.
+pub extern service Mac {
+    priv fn pool_push() -> Obj = "objc_autoreleasePoolPush"
+    priv fn pool_pop(pool: Obj) = "objc_autoreleasePoolPop"
+    priv fn release(o: Obj) = "objc_release"
+    priv fn sel(name: std.ffi.CStr) -> Obj = "sel_registerName"
+
+    @objc_class("NSApplication") priv fn app_class() -> Obj
+    @objc("sharedApplication") priv fn shared_app(c: Obj) -> Obj
+    @objc("setActivationPolicy:") priv fn set_policy(app: Obj, policy: i64) -> bool
+    @objc("finishLaunching") priv fn launched(app: Obj)
+    @objc("sendEvent:") priv fn send(app: Obj, event: Obj)
+    @objc("nextEventMatchingMask:untilDate:inMode:dequeue:")
+    priv fn next_event(app: Obj, mask: u64, until: Obj, mode: Obj, dequeue: bool) -> Option<Obj>
+    @objc_class("NSDate") priv fn date_class() -> Obj
+    @objc("distantFuture") priv fn never(c: Obj) -> Obj
+    @objc("dateWithTimeIntervalSinceNow:") priv fn after(c: Obj, seconds: f64) -> Obj
+
+    @objc_class("NSStatusBar") priv fn bar_class() -> Obj
+    @objc("systemStatusBar") priv fn system_bar(c: Obj) -> Obj
+    @objc("statusItemWithLength:") priv fn status_item(bar: Obj, length: f64) -> Obj
+    @objc("button") priv fn button(item: Obj) -> Obj
+    @objc("setMenu:") priv fn set_menu(item: Obj, menu: Obj)
+    @objc("setImagePosition:") priv fn set_image_position(button: Obj, position: u64)
+    @objc_class("NSFont") priv fn font_class() -> Obj
+    @objc("monospacedDigitSystemFontOfSize:weight:") priv fn digit_font(c: Obj, size: f64, weight: f64) -> Obj
+    @objc("setFont:") priv fn set_font(button: Obj, font: Obj)
+
+    @objc_class("NSString") priv fn string_class() -> Obj
+    @objc("stringWithUTF8String:") priv fn string(c: Obj, s: std.ffi.CStr) -> Obj
+    @objc_class("NSProcessInfo") priv fn process_class() -> Obj
+    @objc("processInfo") priv fn process(c: Obj) -> Obj
+    @objc("processName") priv fn process_name(p: Obj) -> Obj
+    @objc_class("NSImage") priv fn image_class() -> Obj
+    @objc("imageWithSystemSymbolName:accessibilityDescription:") priv fn symbol(c: Obj, name: Obj, label: Obj) -> Option<Obj>
+    @objc("setImage:") priv fn set_image(on: Obj, image: Option<Obj>)
+
+    @objc_class("NSMenu") priv fn menu_class() -> Obj
+    @objc_class("NSMenuItem") priv fn item_class() -> Obj
+    @objc_class("NSMutableArray") priv fn array_class() -> Obj
+    @objc("new") priv fn new(c: Obj) -> Obj
+    @objc("setAutoenablesItems:") priv fn set_autoenables(menu: Obj, on: bool)
+    @objc("addItem:") priv fn add_item(menu: Obj, item: Obj)
+    @objc("removeAllItems") priv fn clear_menu(menu: Obj)
+    @objc("separatorItem") priv fn separator(c: Obj) -> Obj
+    @objc("sectionHeaderWithTitle:") priv fn header(c: Obj, title: Obj) -> Obj
+    @objc("setTitle:") priv fn set_title(on: Obj, title: Obj)
+    @objc("setTag:") priv fn set_tag(item: Obj, tag: i64)
+    @objc("tag") priv fn tag(item: Obj) -> i64
+    @objc("setState:") priv fn set_state(item: Obj, state: i64)
+    @objc("setEnabled:") priv fn set_enabled(item: Obj, on: bool)
+    @objc("setKeyEquivalent:") priv fn set_key(item: Obj, key: Obj)
+    @objc("setSubmenu:") priv fn set_submenu(item: Obj, menu: Obj)
+    @objc("setTarget:") priv fn set_target(item: Obj, target: Obj)
+    @objc("setAction:") priv fn set_action(item: Obj, action: Obj)
+    @objc("count") priv fn count(array: Obj) -> u64
+    @objc("objectAtIndex:") priv fn at(array: Obj, i: u64) -> Obj
+    @objc("removeAllObjects") priv fn clear_array(array: Obj)
+
+    @objc_class("NSWorkspace") priv fn workspace_class() -> Obj
+    @objc("sharedWorkspace") priv fn workspace(c: Obj) -> Obj
+    @objc_class("NSURL") priv fn url_class() -> Obj
+    @objc("URLWithString:") priv fn url(c: Obj, text: Obj) -> Option<Obj>
+    @objc("openURL:") priv fn open_url(workspace: Obj, url: Obj) -> bool
+
+    @objc_class("NSBundle") priv fn bundle_class() -> Obj
+    @objc("mainBundle") priv fn main_bundle(c: Obj) -> Obj
+    @objc("bundleIdentifier") priv fn bundle_id(b: Obj) -> Option<Obj>
+    @objc_class("SMAppService") priv fn service_class() -> Obj
+    @objc("mainAppService") priv fn login_service(c: Obj) -> Obj
+    @objc("status") priv fn login_status(s: Obj) -> i64
+    @objc("registerAndReturnError:") priv fn login_on(s: Obj, error: Option<std.ffi.MutPtr<u8>>) -> bool
+    @objc("unregisterAndReturnError:") priv fn login_off(s: Obj, error: Option<std.ffi.MutPtr<u8>>) -> bool
+    @objc("openSystemSettingsLoginItems") priv fn login_settings(c: Obj)
+}
+
+/// How long to wait before drawing again without a click, in seconds. `0` waits for a click.
+@derive(Copy)
+pub struct Options { pub every: u64 = 0 }
+
+priv const LOGIN_ON: i64 = 1
+priv const LOGIN_NEEDS_APPROVAL: i64 = 2
+
+/// An autoreleased `NSString`. macOS strings from C end at a NUL, so any in `s` are dropped.
+priv fn text(s: str) -> Obj needs { Mac } {
+    provide { std.mem.Arena } {
+        Mac.string(Mac.string_class(), std.ffi.CStr.from_str(s.replace("\0", "")) catch { std.Malformed { .. } => c"" })
+    }
+}
+
+priv fn symbol(name: str) -> Option<Obj> needs { Mac } {
+    if name.is_empty() { return .None }
+    Mac.symbol(Mac.image_class(), text(name), Mac.process_name(Mac.process(Mac.process_class())))
+}
+
+/// Fills `menu` with the rows from `at` that share its depth, and answers where it stopped.
+priv fn fill(menu: Obj, rows: Vec<Row>, at: u64, clicked: Obj) -> u64 needs { Mac } {
+    let depth = rows[at].depth
+    let i = at
+    while i < rows.len() && rows[i].depth == depth {
+        let row = rows[i]
+        let here = i
+        i += 1
+        match row.kind {
+            .Separator => { Mac.add_item(menu, Mac.separator(Mac.item_class())); continue }
+            .Note => { Mac.add_item(menu, Mac.header(Mac.item_class(), text(row.text))); continue }
+            _ => {}
+        }
+        let item = Mac.new(Mac.item_class())
+        defer Mac.release(item)
+        let login = row.kind == .Login
+        Mac.set_title(item, text(row.text))
+        Mac.set_tag(item, here.to_i64())
+        Mac.set_image(item, symbol(row.look.icon))
+        Mac.set_key(item, text(row.look.key))
+        Mac.set_state(item, if row.look.ticked || login && login_status() == LOGIN_ON { 1 } else { 0 })
+        Mac.set_enabled(item, row.look.enabled && (!login || Mac.bundle_id(Mac.main_bundle(Mac.bundle_class())) is .Some(_)))
+        // A click calls `[clicked addObject:item]`, so clicks queue up and nothing calls back into Blood.
+        Mac.set_target(item, clicked)
+        Mac.set_action(item, Mac.sel(c"addObject:"))
+        if row.kind == .Menu {
+            let inner = new_menu()
+            defer Mac.release(inner)
+            if i < rows.len() && rows[i].depth > depth { i = fill(inner, rows, i, clicked) }
+            Mac.set_submenu(item, inner)
+        }
+        Mac.add_item(menu, item)
+    }
+    i
+}
+
+priv fn new_menu() -> Obj needs { Mac } {
+    let menu = Mac.new(Mac.menu_class())
+    Mac.set_autoenables(menu, false)
+    menu
+}
+
+priv fn login_status() -> i64 needs { Mac } { Mac.login_status(Mac.login_service(Mac.service_class())) }
+
+priv fn switch_login() needs { Mac } {
+    let service = Mac.login_service(Mac.service_class())
+    let _ = if login_status() == LOGIN_ON { Mac.login_off(service, .None) } else { Mac.login_on(service, .None) }
+    if login_status() == LOGIN_NEEDS_APPROVAL { Mac.login_settings(Mac.service_class()) }
+}
+
+/// Shows `bar` in the menu bar.
+priv fn show(bar: Bar, button: Obj, menu: Obj, clicked: Obj) needs { Mac } {
+    let image = symbol(bar.icon)
+    // With nothing to show the item would be invisible, so a mistyped icon shows its name.
+    let title = if bar.title.is_empty() && image is .None { bar.icon } else { bar.title }
+    Mac.set_image(button, image)
+    Mac.set_image_position(button, if title.is_empty() { 1 } else { 7 })
+    Mac.set_title(button, text(title))
+    Mac.clear_menu(menu)
+    if !bar.rows.is_empty() { let _ = fill(menu, bar.rows, 0, clicked) }
+}
+
+/// Puts an item in the menu bar and runs until a `quit` row is clicked or `draw` calls `stop`.
+///
+/// `draw` describes the item and its menu. It runs at the start, after each click and, with
+/// `every: 60`, each minute. Do work only inside `if bar.item(..)`, because `draw` can run at any
+/// time. Call this from `main`, on the main thread.
+pub fn run(o: Options = Options {}, draw: (mut Bar) -> () fails E) needs { Mac } fails E {
+    let outer = Mac.pool_push()
+    defer Mac.pool_pop(outer)
+    let clicked = Mac.new(Mac.array_class())
+    defer Mac.release(clicked)
+    let menu = new_menu()
+    defer Mac.release(menu)
+    let app = Mac.shared_app(Mac.app_class())
+    let _ = Mac.set_policy(app, 1)
+    let item = Mac.status_item(Mac.system_bar(Mac.bar_class()), -1.0)
+    let button = Mac.button(item)
+    // Digits of one width keep the item from jumping about as a number changes.
+    Mac.set_font(button, Mac.digit_font(Mac.font_class(), 0.0, 0.0))
+    Mac.set_menu(item, menu)
+    Mac.launched(app)
+
+    let wait = o.every * 1_000_000_000
+    let bar = new_bar(.None)
+    let due: u64 = 0
+    let stale = true
+    while bar.running {
+        let pool = Mac.pool_push()
+        defer Mac.pool_pop(pool)
+        if Mac.count(clicked) > 0 {
+            let at = Mac.tag(Mac.at(clicked, 0)).to_u64()
+            Mac.clear_array(clicked)
+            match bar.rows[at].kind {
+                .Quit => break
+                .Link { url } => { if Mac.url(Mac.url_class(), text(url)) is .Some(u) { let _ = Mac.open_url(Mac.workspace(Mac.workspace_class()), u) } }
+                .Login => switch_login()
+                _ => {
+                    let next = new_bar(.Some(hit_at(bar.rows, at)))
+                    draw(mut next)?
+                    if !next.running { break }
+                }
+            }
+            stale = true
+        }
+        let now = std.perf.now_ns()
+        if stale || wait > 0 && now >= due {
+            let next = new_bar(.None)
+            draw(mut next)?
+            bar = move next
+            show(bar, button, menu, clicked)
+            due = now + wait
+            stale = false
+            continue
+        }
+        let until = if wait == 0 { Mac.never(Mac.date_class()) } else { Mac.after(Mac.date_class(), (due - now).to_f64() / 1e9) }
+        if Mac.next_event(app, std.u64.MAX, until, text("kCFRunLoopDefaultMode"), true) is .Some(e) { Mac.send(app, e) }
+    }
+}

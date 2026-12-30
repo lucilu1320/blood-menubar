@@ -1,0 +1,61 @@
+/// Builds real macOS menus and reads them back.
+namespace menubar
+
+extern service Peek {
+    @objc("numberOfItems") fn size(menu: Obj) -> i64
+    @objc("itemAtIndex:") fn at(menu: Obj, i: i64) -> Obj
+    @objc("title") fn title(item: Obj) -> Obj
+    @objc("isEqualToString:") fn same(a: Obj, b: Obj) -> bool
+    @objc("state") fn state(item: Obj) -> i64
+    @objc("isEnabled") fn enabled(item: Obj) -> bool
+    @objc("isSeparatorItem") fn separator(item: Obj) -> bool
+    @objc("submenu") fn submenu(item: Obj) -> Option<Obj>
+    @objc("performActionForItemAtIndex:") fn click(menu: Obj, i: i64)
+}
+
+test "the macOS menu has the rows that were drawn, and a click finds its row" {
+    provide { Mac, Peek } {
+        let pool = Mac.pool_push()
+        defer Mac.pool_pop(pool)
+        let bar = look { mut b =>
+            b.note("Note")
+            b.item("Tick", ticked: true, icon: "bolt", key: "t")
+            b.separator()
+            b.menu("Empty") { _ => }
+            b.menu("More") { mut b =>
+                b.item("Off", enabled: false)
+                b.menu("Deeper") { mut b => let _ = b.item("Näin 🩸") }
+            }
+            b.quit("Quit")
+        }
+        let clicked = Mac.new(Mac.array_class())
+        defer Mac.release(clicked)
+        let menu = new_menu()
+        defer Mac.release(menu)
+        assert fill(menu, bar.rows, 0, clicked) == bar.rows.len()
+
+        assert Peek.size(menu) == 6
+        assert Peek.same(Peek.title(Peek.at(menu, 1)), text("Tick")) && Peek.state(Peek.at(menu, 1)) == 1
+        assert Peek.separator(Peek.at(menu, 2))
+        assert Peek.size(Peek.submenu(Peek.at(menu, 3)) ?? menu) == 0
+        let more = Peek.submenu(Peek.at(menu, 4)) ?? menu
+        assert Peek.size(more) == 2 && !Peek.enabled(Peek.at(more, 0))
+        let deeper = Peek.submenu(Peek.at(more, 1)) ?? menu
+        assert Peek.same(Peek.title(Peek.at(deeper, 0)), text("Näin 🩸"))
+
+        // macOS sends a menu's clicks through the application, so there has to be one.
+        let _ = Mac.shared_app(Mac.app_class())
+        Peek.click(deeper, 0)
+        assert Mac.count(clicked) == 1
+        assert bar.rows[Mac.tag(Mac.at(clicked, 0)).to_u64()].path == "More > Deeper > Näin 🩸"
+    }
+}
+
+test "text for macOS drops NUL bytes, and an unknown symbol is no icon" {
+    provide { Mac, Peek } {
+        let pool = Mac.pool_push()
+        defer Mac.pool_pop(pool)
+        assert Peek.same(text("a\0b"), text("ab"))
+        assert symbol("bolt") is .Some(_) && symbol("no.such.symbol") is .None && symbol("") is .None
+    }
+}

@@ -1,0 +1,48 @@
+/// Free disk space in the menu bar.
+namespace freespace
+
+/// `struct statvfs` on macOS.
+@repr(C)
+@derive(Copy)
+struct Volume {
+    block: u64 = 0, unit: u64 = 0, blocks: u32 = 0, unused: u32 = 0, free: u32 = 0, files: u32 = 0
+    files_unused: u32 = 0, files_free: u32 = 0, id: u64 = 0, flags: u64 = 0, name_max: u64 = 0
+}
+
+extern service Disk { fn statvfs(path: std.ffi.CStr, mut v: Volume) -> i32 fails { std.os.Errno } = "statvfs" }
+
+/// Sizes the way Finder writes them, in billions of bytes.
+fn gb(bytes: u64) -> str { "${bytes / 1_000_000_000} GB" }
+
+fn draw(mut bar: menubar.Bar, free: u64, total: u64) {
+    bar.icon(if free < total / 10 { "externaldrive.badge.exclamationmark" } else { "internaldrive" })
+    bar.title(gb(free))
+    bar.note("${gb(free)} free of ${gb(total)}")
+    bar.link("Open Storage Settings", "x-apple.systempreferences:com.apple.settings.Storage")
+    bar.separator()
+    bar.login("Start at Login")
+    bar.quit("Quit Free Space")
+}
+
+pub fn main() fails { std.os.Errno } {
+    provide { menubar.Mac, Disk } {
+        menubar.run(every: 30) { mut bar =>
+            let v = Volume {}
+            let _ = Disk.statvfs(c"/", mut v)?
+            draw(mut bar, v.free.to_u64() * v.unit, v.blocks.to_u64() * v.unit)
+        }?
+    }
+}
+
+test "shows the space left, and warns below a tenth" {
+    let roomy = menubar.look { mut b => draw(mut b, 212_400_000_000, 926_000_000_000) }
+    assert roomy.show() == """
+        (internaldrive) 212 GB
+        # 212 GB free of 926 GB
+        Open Storage Settings
+        ---
+        Start at Login
+        Quit Free Space  ⌘Q
+        """
+    assert menubar.look({ mut b => draw(mut b, 20_000_000_000, 926_000_000_000) }).icon == "externaldrive.badge.exclamationmark"
+}

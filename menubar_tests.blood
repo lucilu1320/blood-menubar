@@ -1,0 +1,82 @@
+namespace menubar
+
+test "a bar shows what was drawn" {
+    let bar = look { mut b =>
+        b.icon("internaldrive")
+        b.title("212 GB")
+        b.note("212 GB free of 926 GB")
+        b.separator()
+        b.item("Warn me", ticked: true)
+        b.menu("Size") { mut b =>
+            let _ = b.item("Large", enabled: false)
+        }
+        b.quit("Quit")
+    }
+    assert bar.show() == """
+        (internaldrive) 212 GB
+        # 212 GB free of 926 GB
+        ---
+        ✓ Warn me
+        Size >
+          Large (off)
+        Quit  ⌘Q
+        """
+}
+
+test "only the pressed row answers true, and the bar is drawn again after it" {
+    let n: u64 = 0
+    let bar = press("Add") { mut b =>
+        if b.item("Add") { n += 1 }
+        if b.item("Reset") { n = 0 }
+        b.title("$n")
+    }
+    assert n == 1 && bar.title == "1"
+}
+
+test "rows with the same text are told apart by the menu they are in" {
+    let opened = ""
+    let _ = press("b.txt > Open") { mut b =>
+        for f in ["a.txt", "b.txt"] {
+            b.menu(f) { mut b => if b.item("Open") { opened = f.clone() } }
+        }
+    }
+    assert opened == "b.txt"
+}
+
+test "a click finds its row after the list above it changed" {
+    let shown = look { mut b => for f in ["a", "b", "c"] { b.item(f) } }
+    let hit = hit_at(shown.rows, 1)
+    let got: Vec<str> = []
+    let bar = new_bar(.Some(hit))
+    for f in ["b", "c", "d"] { if bar.item(f) { got.push(f.clone()) } }
+    assert got == ["b"]
+}
+
+test "a click on a row that is gone does nothing" {
+    let shown = look { mut b => for f in ["a", "b", "c"] { b.item(f) } }
+    let bar = new_bar(.Some(hit_at(shown.rows, 1)))
+    for f in ["a", "c", "d"] { assert !bar.item(f) }
+}
+
+test "the second of two equal rows is the one that answers" {
+    let shown = look { mut b => for _ in 0..2u64 { b.item("Same") } }
+    let bar = new_bar(.Some(hit_at(shown.rows, 1)))
+    assert !bar.item("Same")
+    assert bar.item("Same")
+}
+
+test "an id keeps a row the same while its text changes" {
+    let shown = look { mut b => let _ = b.item("Pause (3:01 left)", id: "pause") }
+    let bar = new_bar(.Some(hit_at(shown.rows, 0)))
+    assert bar.item("Pause (3:00 left)", id: "pause")
+}
+
+test "a row that is off never answers" {
+    let bar = new_bar(.Some(Hit { path: "Large", skip: 0 }))
+    assert !bar.item("Large", enabled: false)
+}
+
+test "a failure while drawing reaches the caller" {
+    let failed = try { let _ = look { _ => fail std.NotFound {} }?; false } catch { std.NotFound {} => true }
+    assert failed
+}

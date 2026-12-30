@@ -1,0 +1,100 @@
+# blood-menubar
+
+Put a [Blood](https://github.com/anomalyco/blood) app in the Mac menu bar.
+
+```blood
+namespace water
+
+pub fn main() {
+    provide { menubar.Mac } {
+        let glasses: u64 = 0
+        menubar.run { mut bar =>
+            bar.icon("drop.fill")
+            bar.title("$glasses")
+            if bar.item("Drank a glass", key: "d") { glasses += 1 }
+            if bar.item("Start over", enabled: glasses > 0) { glasses = 0 }
+            bar.separator()
+            bar.quit("Quit")
+        }
+    }
+}
+```
+
+That is the whole app. You describe what the menu bar shows, and a clicked row answers `true`. There are no callbacks, message types or cleanup.
+
+It's written only in Blood, with no Objective-C files, no `std.Unsafe` and no other packages.
+
+## Add it
+
+```sh
+blood pkg add github:lucilu1320/blood-menubar@v0.1.0 --name menubar --allow-ffi
+```
+
+`--allow-ffi` lets the package call macOS. You need macOS 15 or later on Apple silicon, and Blood 0.0.28 or later.
+
+## What you can show
+
+| Call | What it does |
+|---|---|
+| `bar.title("212 GB")` | Text in the menu bar |
+| `bar.icon("internaldrive")` | Icon in the menu bar, by its [SF Symbols](https://developer.apple.com/sf-symbols/) name |
+| `if bar.item("Refresh") { .. }` | A row to click |
+| `bar.menu("Size") { mut bar => .. }` | A row that opens another menu |
+| `bar.link("Website", "https://example.com")` | A row that opens a URL: a web page, `file://` path or settings pane |
+| `bar.login("Start at Login")` | A row that turns starting at login on and off |
+| `bar.note("Updated just now")` | Small text that can't be clicked |
+| `bar.separator()` | A line |
+| `bar.quit("Quit")` | A row that ends the app, with ⌘Q |
+| `bar.stop()` | Ends the app from your code |
+
+A row takes `ticked: true`, `enabled: false`, `icon: "bolt"` and `key: "r"` (for ⌘R).
+
+## Good to know
+
+- **Updating on a timer:** `menubar.run(every: 60) { .. }` draws again each minute.
+- **Your code runs often.** It draws at the start, after each click and on the timer, so keep actions inside `if bar.item(..)`.
+- **Rows with changing text:** give them a name that stays the same, such as `bar.item("Pause ($left left)", id: "pause")`. Otherwise a click can be missed when the text changes while the menu is open.
+- **An open menu doesn't change.** It updates once it closes.
+- **Slow work freezes the menu**, because it runs on the main thread.
+- **It can't share an app with Blood's `ui` windows yet.** Both need to run the main loop.
+
+## Test your menu
+
+`look` and `press` run your drawing code without a menu bar.
+
+```blood
+test "a glass is counted" {
+    let glasses: u64 = 0
+    let bar = menubar.press("Drank a glass") { mut bar =>
+        bar.title("$glasses")
+        if bar.item("Drank a glass") { glasses += 1 }
+    }
+    assert bar.title == "1"
+}
+```
+
+Rows inside a menu are written `Size > Large`. `bar.show()` gives the whole menu as text.
+
+## Make it an app
+
+Copy [`app.sh`](app.sh) into your project. It builds a signed `.app` with no Dock icon, which `bar.login` needs.
+
+```sh
+sh app.sh water.main "Water" com.example.water
+```
+
+It signs for your own Mac. To share the app, set `SIGN_AS` to your Developer ID and have Apple notarize it.
+
+## Example
+
+[Free Space](examples/freespace/main.blood) shows how much disk space is left, and changes its icon when less than a tenth is.
+
+```sh
+git clone https://github.com/lucilu1320/blood-menubar && cd blood-menubar
+sh app.sh freespace.main "Free Space" org.example.freespace
+open "Free Space.app"
+```
+
+## License
+
+[MIT](LICENSE). Blood is in early pre-alpha and changes often, so an update can break this package until it catches up.
