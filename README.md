@@ -1,8 +1,23 @@
 # blood-menubar
 
-Put a [Blood](https://github.com/anomalyco/blood) app in the Mac menu bar.
+A package for making Mac menu bar apps in [Blood](https://github.com/anomalyco/blood). You write what your app shows, and it does the rest.
 
 <img src="docs/free-space.png" width="312" alt="The Free Space example: a drive icon and 240 GB in the menu bar, with its menu open below">
+
+*This is [Free Space](examples/freespace/main.blood), an example app made with the package. It shows how much disk space is left.*
+
+## What it's for
+
+Use it for anything you want to see at a glance or reach in one click:
+
+- **Numbers to keep an eye on:** disk space, prices, the weather, how many people are using your site.
+- **Things you switch or count:** a timer, a habit, a to-do list.
+- **Shortcuts:** links and folders you open every day.
+- **Work in the background:** a build, a backup or a server, with a red pill when something goes wrong.
+
+The package handles the menu bar. Getting the number or doing the work is up to your app.
+
+## A whole app
 
 ```blood
 // main.blood
@@ -23,7 +38,7 @@ pub fn main() {
 }
 ```
 
-That is the whole app. You describe what the menu bar shows, and a clicked row answers `true`. There are no callbacks, message types or cleanup.
+This one counts glasses of water. You describe what the menu bar shows, and a clicked row answers `true`. There are no callbacks, message types or cleanup.
 
 It's written only in Blood, with no Objective-C files, no `std.Unsafe` and no other packages.
 
@@ -135,9 +150,9 @@ For an app icon, put `ICON=icon.png` in front, with a square picture of 1024 by 
 
 Move the app to your Applications folder before you turn on starting at login. It's signed for your own Mac. To share the app, set `SIGN_AS` to your Developer ID and have Apple notarize it.
 
-## Example
+## Try the example app
 
-[Free Space](examples/freespace/main.blood) shows how much disk space is left. It turns into an orange pill when less than a tenth is free, and a red one below a twentieth.
+Free Space shows how much disk space is left. It turns into an orange pill when less than a tenth is free, and a red one below a twentieth.
 
 ```sh
 git clone https://github.com/lucilu1320/blood-menubar && cd blood-menubar
