@@ -1,0 +1,21 @@
+namespace menubar
+
+/// The system calls this package makes. Provide it in `main`.
+pub bundle Host = { Mac, Win }
+
+/// How long to wait before drawing again without a click, in seconds. `0` waits for a click.
+@derive(Copy)
+pub struct Options { pub every: u64 = 0 }
+
+/// Puts an item in the menu bar on a Mac, or in the notification area on Windows, and runs until a `quit` row is clicked or `draw` calls `stop`.
+///
+/// `draw` describes the item and its menu. It runs at the start, after each click and, with
+/// `every: 60`, each minute. Do work only inside `if bar.item(..)`, because `draw` can run at any
+/// time. Call this from `main`, on the main thread.
+pub fn run(o: Options = Options {}, draw: (mut Bar) -> () fails E) needs { Mac, Win } fails E {
+    match std.os.target() {
+        .MacOs => run_mac(o, draw)?
+        .Windows => run_win(o, draw)?
+        _ => assert false
+    }
+}

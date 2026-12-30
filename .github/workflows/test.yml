@@ -12,7 +12,7 @@ concurrency:
   group: ${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  test:
+  mac:
     runs-on: macos-15
     timeout-minutes: 15
     steps:
@@ -28,3 +28,24 @@ jobs:
         run: |
           ICON=examples/freespace/icon.png sh app.sh freespace.main "Free Space" org.example.freespace
           codesign --verify --strict "Free Space.app"
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Blood
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.ps1 -OutFile install.ps1
+          ./install.ps1
+          "$env:LOCALAPPDATA\Programs\Blood\bin" >> $env:GITHUB_PATH
+      - run: blood --version && blood check
+      - run: blood test
+      - run: blood build freespace.main -o freespace.exe
+      - name: Run the example app
+        shell: pwsh
+        run: |
+          $p = Start-Process .\freespace.exe -PassThru
+          Start-Sleep 5
+          if ($p.HasExited) { throw "it stopped with code $($p.ExitCode)" }
+          $p.Kill()

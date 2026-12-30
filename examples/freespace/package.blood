@@ -2,5 +2,10 @@ Package {
     name: "freespace"
     version: "0.1.0"
     deps: [Dep { name: "menubar", allow_ffi: true }]
-    ffi: Ffi { symbols: ["statvfs"] }
+    ffi: Ffi {
+        symbols: ["statvfs", "GetDiskFreeSpaceExW"]
+        // Without this, Windows opens a black console window beside the icon.
+        windows: Link { ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] }
+    }
+    windows: Windows { icon: "icon.ico", product: "Free Space", description: "Free Space" }
 }

@@ -1,6 +1,6 @@
 Package {
     name: "menubar"
-    version: "0.3.0"
+    version: "0.4.0"
     caps: []
     ffi: Ffi {
         symbols: [
@@ -22,9 +22,16 @@ Package {
             "NSWorkspace", "sharedWorkspace", "openURL:", "NSURL", "URLWithString:",
             "NSBundle", "mainBundle", "bundleIdentifier",
             "SMAppService", "mainAppService", "status", "registerAndReturnError:", "unregisterAndReturnError:", "openSystemSettingsLoginItems",
+            // Windows
+            "SetProcessDpiAwarenessContext", "GetModuleHandleW", "GetModuleFileNameW", "InitCommonControlsEx", "CreateWindowExW", "DestroyWindow",
+            "SendMessageW", "PostMessageW", "MsgWaitForMultipleObjectsEx", "PeekMessageW", "DispatchMessageW", "SetForegroundWindow", "GetCursorPos",
+            "GetSystemMetrics", "Shell_NotifyIconW", "ShellExecuteW", "CreatePopupMenu", "AppendMenuW", "TrackPopupMenuEx", "DestroyMenu",
+            "GetDC", "ReleaseDC", "CreateCompatibleDC", "DeleteDC", "CreateCompatibleBitmap", "SelectObject", "DeleteObject", "CreateFontW", "GetTextFaceW",
+            "SetTextColor", "SetBkColor", "DrawTextW", "GetDIBits", "CreateIcon", "DestroyIcon", "RegGetValueW", "RegSetKeyValueW", "RegDeleteKeyValueW",
             // Read back by mac_tests.blood.
             "numberOfItems", "itemAtIndex:", "title", "isEqualToString:", "state", "isEnabled", "isSeparatorItem", "isTemplate", "isHidden", "cornerRadius", "submenu", "performActionForItemAtIndex:",
         ]
         macos: Link { frameworks: ["AppKit", "QuartzCore", "ServiceManagement"] }
+        windows: Link { libs: ["user32", "gdi32", "shell32", "comctl32", "advapi32", "kernel32"] }
     }
 }

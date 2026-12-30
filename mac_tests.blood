@@ -1,4 +1,4 @@
-/// Builds real macOS menus and reads them back.
+/// Builds real macOS menus and reads them back. There is nothing to check on other systems.
 namespace menubar
 
 extern service Peek {
@@ -17,6 +17,7 @@ extern service Peek {
 }
 
 test "the macOS menu has the rows that were drawn, and a click finds its row" {
+    if !(std.os.target() is .MacOs) { return }
     provide { Mac, Peek } {
         let pool = Mac.pool_push()
         defer Mac.pool_pop(pool)
@@ -55,6 +56,7 @@ test "the macOS menu has the rows that were drawn, and a click finds its row" {
 }
 
 test "every color makes a colored icon, and Auto leaves it to the menu bar" {
+    if !(std.os.target() is .MacOs) { return }
     provide { Mac, Peek } {
         let pool = Mac.pool_push()
         defer Mac.pool_pop(pool)
@@ -68,6 +70,7 @@ test "every color makes a colored icon, and Auto leaves it to the menu bar" {
 }
 
 test "a pill has round ends inside the button, and hides again" {
+    if !(std.os.target() is .MacOs) { return }
     provide { Mac, Peek } {
         let pool = Mac.pool_push()
         defer Mac.pool_pop(pool)
@@ -84,6 +87,7 @@ test "a pill has round ends inside the button, and hides again" {
 }
 
 test "text for macOS drops NUL bytes, and an unknown symbol is no icon" {
+    if !(std.os.target() is .MacOs) { return }
     provide { Mac, Peek } {
         let pool = Mac.pool_push()
         defer Mac.pool_pop(pool)

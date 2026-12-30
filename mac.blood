@@ -9,7 +9,7 @@ namespace menubar
 @derive(Copy)
 @repr(C) pub struct Rect { priv x: f64, priv y: f64, priv w: f64, priv h: f64 }
 
-/// The macOS calls behind a menu bar item. Provide `Mac` in `main`.
+/// The macOS calls behind a menu bar item.
 pub extern service Mac {
     priv fn pool_push() -> Obj = "objc_autoreleasePoolPush"
     priv fn pool_pop(pool: Obj) = "objc_autoreleasePoolPop"
@@ -112,10 +112,6 @@ pub extern service Mac {
     @objc("unregisterAndReturnError:") priv fn login_off(s: Obj, error: Option<std.ffi.MutPtr<u8>>) -> bool
     @objc("openSystemSettingsLoginItems") priv fn login_settings(c: Obj)
 }
-
-/// How long to wait before drawing again without a click, in seconds. `0` waits for a click.
-@derive(Copy)
-pub struct Options { pub every: u64 = 0 }
 
 /// The length that makes a menu bar item as wide as what's in it.
 priv const FIT: f64 = -1.0
@@ -233,12 +229,7 @@ priv fn show(bar: Bar, item: Obj, pill: Obj, menu: Obj, clicked: Obj) needs { Ma
     if !bar.rows.is_empty() { let _ = fill(menu, bar.rows, 0, clicked) }
 }
 
-/// Puts an item in the menu bar and runs until a `quit` row is clicked or `draw` calls `stop`.
-///
-/// `draw` describes the item and its menu. It runs at the start, after each click and, with
-/// `every: 60`, each minute. Do work only inside `if bar.item(..)`, because `draw` can run at any
-/// time. Call this from `main`, on the main thread.
-pub fn run(o: Options = Options {}, draw: (mut Bar) -> () fails E) needs { Mac } fails E {
+priv fn run_mac(o: Options, draw: (mut Bar) -> () fails E) needs { Mac } fails E {
     let outer = Mac.pool_push()
     defer Mac.pool_pop(outer)
     let clicked = Mac.new(Mac.array_class())

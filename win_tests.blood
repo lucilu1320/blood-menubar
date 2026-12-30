@@ -1,0 +1,32 @@
+/// The parts of the Windows half that need no Windows.
+namespace menubar
+
+test "an icon with no picture says the start of the title" {
+    assert short("240 GB") == "240" && short("2.3 GB") == "2.3" && short("82.5 GB") == "82" && short("") == ""
+    assert short("Näin") == "Näi" && short("🩸 5") == "🩸"
+}
+
+test "a filled symbol has the same Segoe icon, and an unknown one has none" {
+    assert glyph("drop") != 0 && glyph("drop") == glyph("drop.fill") && glyph("no.such.symbol") == 0
+}
+
+test "a tile is solid inside and see-through at its corners" {
+    for side in [16u64, 20, 24, 32, 48] {
+        assert tile(side / 2, side / 2, side) == 16 && tile(0, side / 2, side) == 16
+        assert tile(0, 0, side) < 8 && tile(0, 0, side) == tile(side - 1, side - 1, side)
+    }
+}
+
+test "text takes its color, and the space around it is see-through" {
+    let text: Vec<u8> = [255, 255, 255, 0, 0, 0, 0, 0, 128, 128, 128, 0, 0, 0, 0, 0]
+    assert tint(text.view_of(), 2, .Red, .None, false) == [58, 69, 255, 255, 58, 69, 255, 0, 58, 69, 255, 128, 58, 69, 255, 0]
+    // Auto is dark on a light taskbar.
+    assert tint(text.view_of(), 2, .Auto, .None, true)[0] == 25 && tint(text.view_of(), 2, .Auto, .None, false)[0] == 255
+}
+
+test "text on a pill is white, or black where white would be hard to read" {
+    let text: Vec<u8> = Vec.filled(16 * 16 * 4, 255)
+    let middle = (8 * 16 + 8) * 4
+    assert tint(text.view_of(), 16, .Red, .Some(Color.Red), false)[middle] == 255
+    assert tint(text.view_of(), 16, .Yellow, .Some(Color.Yellow), false)[middle] == 0
+}
