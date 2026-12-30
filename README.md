@@ -2,6 +2,8 @@
 
 Put a [Blood](https://github.com/anomalyco/blood) app in the Mac menu bar.
 
+<img src="docs/free-space.png" width="312" alt="The Free Space example: a drive icon and 240 GB in the menu bar, with its menu open below">
+
 ```blood
 // main.blood
 namespace water
