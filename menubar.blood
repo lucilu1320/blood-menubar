@@ -105,10 +105,12 @@ pub fn look(draw: (mut Bar) -> () fails E) -> Bar fails E {
     b
 }
 
-/// What `draw` shows after a click on `path`, such as `Quit` or `Size > Large`, for tests.
+/// What `draw` shows after a click on `path`, such as `Quit` or `Size > Large`, for tests. A row or
+/// menu with an `id` goes by that. Traps if there is no such row, so a typo can't pass a test.
 pub fn press(path: str, draw: (mut Bar) -> () fails E) -> Bar fails E {
     let b = new_bar(.Some(Hit { path: path.clone(), skip: 0 }))
     draw(mut b)?
+    assert b.hit is .None
     if b.running { look(draw)? } else { b }
 }
 
@@ -125,8 +127,9 @@ pub fn Bar.show(b: Bar) -> str {
         let indent = ""
         for _ in 0..r.depth { indent.push("  ") }
         let tick = if r.look.ticked { "✓ " } else { "" }
+        let icon = if r.look.icon.is_empty() { "" } else { "(${r.look.icon}) " }
         let key = if r.look.key.is_empty() { "" } else { "  ⌘${r.look.key.upper()}" }
-        lines.push("$indent$tick$text$key${if r.look.enabled { "" } else { " (off)" }}")
+        lines.push("$indent$tick$icon$text$key${if r.look.enabled { "" } else { " (off)" }}")
     }
     std.text.join(lines, "\n")
 }

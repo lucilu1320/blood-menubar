@@ -3,6 +3,7 @@
 Put a [Blood](https://github.com/anomalyco/blood) app in the Mac menu bar.
 
 ```blood
+// main.blood
 namespace water
 
 pub fn main() {
@@ -24,10 +25,17 @@ That is the whole app. You describe what the menu bar shows, and a clicked row a
 
 It's written only in Blood, with no Objective-C files, no `std.Unsafe` and no other packages.
 
-## Add it
+## Try it
 
 ```sh
+blood new water && cd water
 blood pkg add github:lucilu1320/blood-menubar@v0.1.0 --name menubar --allow-ffi
+```
+
+Replace `main.blood` with the example above, then run it:
+
+```sh
+blood run
 ```
 
 `--allow-ffi` lets the package call macOS. You need macOS 15 or later on Apple silicon, and Blood 0.0.28 or later.
@@ -51,16 +59,17 @@ blood pkg add github:lucilu1320/blood-menubar@v0.1.0 --name menubar --allow-ffi
 
 ## Good to know
 
-- **Updating on a timer:** `menubar.run(every: 60) { .. }` draws again each minute.
+- **Updating on a timer:** `menubar.run(every: 60) { .. }` draws again each minute. It takes whole seconds, and without it the menu only changes after a click.
 - **Your code runs often.** It draws at the start, after each click and on the timer, so keep actions inside `if bar.item(..)`.
 - **Rows and menus with changing text need an `id`**, such as `bar.item("Pause ($left left)", id: "pause")`. A click finds its row by that name. Without one it uses the text, and is missed if the text has changed since the menu was drawn.
+- **Your drawing code can fail.** Write `menubar.run { .. }?` and list the failure on `main`, as [Free Space](examples/freespace/main.blood) does.
 - **An open menu doesn't change.** It updates once it closes.
 - **Slow work freezes the menu**, because it runs on the main thread.
 - **It can't share an app with Blood's `ui` windows yet.** Both need to run the main loop.
 
 ## Test your menu
 
-`look` and `press` run your drawing code without a menu bar.
+`look` and `press` run your drawing code without a menu bar. Put this in `main.blood` and run `blood test`:
 
 ```blood
 test "a glass is counted" {
@@ -73,7 +82,16 @@ test "a glass is counted" {
 }
 ```
 
-Rows inside a menu are written `Size > Large`. `bar.show()` gives the whole menu as text.
+Rows inside a menu are written `Size > Large`, and a row with an `id` goes by its `id`. `bar.show()` gives the whole menu as text:
+
+```text
+(internaldrive) 212 GB
+# 212 GB free of 926 GB
+Open Storage Settings
+---
+Start at Login
+Quit Free Space  ⌘Q
+```
 
 ## Make it an app
 
@@ -83,7 +101,7 @@ Copy [`app.sh`](app.sh) into your project. It builds a signed `.app` with no Doc
 sh app.sh water.main "Water" com.example.water
 ```
 
-It signs for your own Mac. To share the app, set `SIGN_AS` to your Developer ID and have Apple notarize it.
+Move the app to your Applications folder before you turn on starting at login. It's signed for your own Mac. To share the app, set `SIGN_AS` to your Developer ID and have Apple notarize it.
 
 ## Example
 

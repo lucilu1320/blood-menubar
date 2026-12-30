@@ -6,7 +6,7 @@ test "a bar shows what was drawn" {
         b.title("212 GB")
         b.note("212 GB free of 926 GB")
         b.separator()
-        b.item("Warn me", ticked: true)
+        b.item("Warn me", ticked: true, icon: "bell")
         b.menu("Size") { mut b =>
             let _ = b.item("Large", enabled: false)
         }
@@ -16,7 +16,7 @@ test "a bar shows what was drawn" {
         (internaldrive) 212 GB
         # 212 GB free of 926 GB
         ---
-        ✓ Warn me
+        ✓ (bell) Warn me
         Size >
           Large (off)
         Quit  ⌘Q
