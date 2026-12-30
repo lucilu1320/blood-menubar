@@ -41,6 +41,7 @@ pub extern service Win {
     priv fn controls(c: Controls) -> i32 = "InitCommonControlsEx"
     priv fn window(ex: u32, @ptr class: [u16], @ptr title: [u16], style: u32, x: i32, y: i32, w: i32, h: i32, parent: u64, menu: u64, instance: u64, param: u64) -> u64 = "CreateWindowExW"
     priv fn close(window: u64) -> i32 = "DestroyWindow"
+    priv fn alive(window: u64) -> i32 = "IsWindow"
     priv fn send(window: u64, message: u32, w: u64, l: i64) -> i64 = "SendMessageW"
     priv fn post(window: u64, message: u32, w: u64, l: i64) -> i32 = "PostMessageW"
     priv fn wait(count: u32, handles: u64, ms: u32, mask: u32, flags: u32) -> u32 = "MsgWaitForMultipleObjectsEx"
@@ -198,7 +199,7 @@ priv fn tint(text: [u8], side: u64, color: Color, pill: Option<Color>, light: bo
 priv fn short(title: str) -> str {
     let out = ""
     let n: u64 = 0
-    for c in title.chars() {
+    for c in title.trim().chars() {
         if c == ' ' || n == 3 { break }
         std.text.push_char(mut out, c)
         n += 1
@@ -251,7 +252,10 @@ priv fn icon_of(bar: Bar) -> u64 needs { Win } {
     let picture = if symbol != 0 {
         drawn([symbol], ["Segoe Fluent Icons", "Segoe MDL2 Assets"], room, 400, side)
     } else {
-        let words = short(if bar.title.is_empty() { bar.icon } else { bar.title })
+        let words = short(bar.title)
+        if words.is_empty() { words = short(bar.icon) }
+        // An icon with nothing on it could not be found or quit.
+        if words.is_empty() { let (_, name) = program(); words = short(name) }
         let units = wide(words)
         units.truncate(units.len() - 1)
         drawn(units, ["Segoe UI"], if words.len() > 2 { room * 5 / 8 } else { room * 3 / 4 }, 700, side)
@@ -376,13 +380,14 @@ priv fn run_win(o: Options, draw: (mut Bar) -> () fails E) needs { Win } fails E
     let _ = Win.send(window, CLEAR_TICKS, 0, 0)
     let rest = Win.send(window, COUNT_TICKS, 0, 0)
 
-    let wait = o.every * 1_000_000_000
+    let wait = wait_of(o)
     let bar = new_bar(.None)
     let note = Note { window, flags: 0x7, message: ADD_TICK }
     defer { let _ = Win.notify(2, Note { window }) }
     let due: u64 = 0
     let stale = true
-    while bar.running {
+    // Windows closes the hidden window to ask the program to end.
+    while bar.running && Win.alive(window) != 0 {
         if stale || wait > 0 && std.perf.now_ns() >= due {
             let next = new_bar(.None)
             draw(mut next)?
@@ -396,15 +401,19 @@ priv fn run_win(o: Options, draw: (mut Bar) -> () fails E) needs { Win } fails E
             stale = false
             continue
         }
+        let clicked = was_clicked(window, rest)
         let now = std.perf.now_ns()
-        let ms = if wait == 0 { CHECK_MS } else if due > now { std.num.min(CHECK_MS, (due - now) / 1_000_000 + 1) } else { 0 }
+        let ms = if clicked { 0 } else if wait == 0 { CHECK_MS } else if due > now { std.num.min(CHECK_MS, (due - now) / 1_000_000 + 1) } else { 0 }
         let quiet = Win.wait(0, 0, ms.to_u32(), 0x4FF, 4) == 258
         if quiet && Win.notify(1, note) == 0 { let _ = Win.notify(0, note) }
-        if !was_clicked(window, rest) { continue }
-        let .Some(at) = choose(bar, window) else { continue }
+        if !was_clicked(window, rest) && !clicked { continue }
+        let picked = choose(bar, window)
+        // Clicks on the icon while the menu was open only closed it.
+        let _ = was_clicked(window, rest)
+        let .Some(at) = picked else { continue }
         match bar.rows[at].kind {
             .Quit => break
-            .Link { url } => {
+            .Link { url } => if is_url(url) {
                 let verb = wide("open")
                 let u = wide(url)
                 let _ = Win.open(0, verb.view_of(), u.view_of(), 0, 0, 1)

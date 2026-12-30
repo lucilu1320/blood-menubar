@@ -2,7 +2,7 @@
 namespace menubar
 
 test "a row keeps its number when the menu around it changes" {
-    let seen: Vec<Hit> = []
+    let seen = Numbers {}
     let one = look { mut b => for f in ["a", "b", "c"] { b.item(f) } }
     assert number_rows(mut seen, one.rows) == [1, 2, 3]
     let two = look { mut b => for f in ["c", "new", "a"] { b.item(f) } }
@@ -12,7 +12,7 @@ test "a row keeps its number when the menu around it changes" {
 }
 
 test "equal rows have numbers of their own" {
-    let seen: Vec<Hit> = []
+    let seen = Numbers {}
     let bar = look { mut b => for _ in 0..2u64 { b.item("Same") } }
     assert number_rows(mut seen, bar.rows) == [1, 2] && row_of(seen, bar.rows, 2) == .Some(1u64)
 }
@@ -38,10 +38,10 @@ test "a program with awkward letters in its path still starts at login" {
 
 test "every setting has a value, and unknown ones are refused" {
     let bar = look { mut b => b.icon("bolt"); b.title("Hi"); b.note("Note") }
-    for name in item_settings() { let b: Vec<u8> = []; assert put_item(mut b, bar, "app", name) && b.len() > 3 }
+    for name in item_settings() { let b: Vec<u8> = []; assert put_item(mut b, bar, "app", Desk {}, name) && b.len() > 3 }
     for name in menu_settings() { let b: Vec<u8> = []; assert put_menu_setting(mut b, name) && b.len() > 3 }
     let b: Vec<u8> = []
-    assert !put_item(mut b, bar, "app", "Nope") && !put_menu_setting(mut b, "Nope") && b.is_empty()
+    assert !put_item(mut b, bar, "app", Desk {}, "Nope") && !put_menu_setting(mut b, "Nope") && b.is_empty()
 }
 
 test "a colored icon or pill becomes a square in that color" {
@@ -51,4 +51,29 @@ test "a colored icon or pill becomes a square in that color" {
     let px = swatch(.Red, 22)
     let middle = (11 * 22 + 11) * 4
     assert px.len() == 22 * 22 * 4 && px[middle] == 255 && px[middle + 1] == 255 && px[middle + 2] == 69 && px[0] < 255
+}
+
+test "a row that gains or loses a tick is a new row to the desktop, and still the same to the app" {
+    let seen = Numbers {}
+    let off = look { mut b => let _ = b.item("Sound") }
+    let on = look { mut b => let _ = b.item("Sound", ticked: true) }
+    assert number_rows(mut seen, off.rows) == [1] && number_rows(mut seen, on.rows) == [2] && number_rows(mut seen, off.rows) == [1]
+    // A click on what the desktop still shows finds the row.
+    assert row_of(seen, on.rows, 1) == .Some(0u64) && row_of(seen, on.rows, 2) == .Some(0u64)
+}
+
+test "numbers from before the list was started again reach nothing" {
+    let seen = Numbers {}
+    for i in 0..5000u64 { let bar = look { mut b => b.note("$i"); b.quit("Quit") }; forget_old(mut seen, bar.rows); let _ = number_rows(mut seen, bar.rows) }
+    let bar = look { mut b => b.quit("Quit") }
+    let now = number_rows(mut seen, bar.rows)
+    assert now[0] > 4096 && seen.rows.len() < 4200
+    assert row_of(seen, bar.rows, now[0]) == .Some(0u64) && row_of(seen, bar.rows, 2) is .None
+}
+
+test "icons use the desktop's names, and names of its own are passed on" {
+    assert theme_icon("bell.fill", Desk {}) == "preferences-system-notifications-symbolic"
+    assert theme_icon("bell.fill", Desk { kde: true }) == "notifications"
+    assert theme_icon("folder", Desk { kde: true }) == "folder-symbolic"
+    assert theme_icon("folder-music-symbolic", Desk {}) == "folder-music-symbolic"
 }

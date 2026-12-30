@@ -50,3 +50,14 @@ test "a list knows its length, not counting the space before its first item" {
     put_list(mut b, 8) { mut b => put_key(mut b, "a"); any_flag(mut b, true) }
     assert b == [16, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 'a', 0, 1, 'b', 0, 0, 0, 0, 1, 0, 0, 0]
 }
+
+test "a message that can't be read is dropped, and the next one arrives" {
+    let good = packed(Head { path: "/p", member: "Good", serial: 2 }, [])
+    let odd = packed(Head { path: "/p", member: "Odd", serial: 1 }, [])
+    odd[18] = 'x'
+    let swapped: Vec<u8> = ['B', 1, 0, 1, 0, 0, 0, 4, 0, 0, 0, 9, 0, 0, 0, 0, 1, 2, 3, 4]
+    let inbox: Vec<u8> = []
+    for part in [odd, swapped, good] { inbox.append_copy(part) }
+    let got = take_message(mut inbox)?
+    assert got is .Some(m) && m.head.member == "Good" && inbox.is_empty()
+}

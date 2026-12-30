@@ -1,6 +1,6 @@
 Package {
     name: "menubar"
-    version: "0.5.0"
+    version: "0.5.1"
     caps: []
     ffi: Ffi {
         symbols: [
@@ -23,7 +23,7 @@ Package {
             "NSBundle", "mainBundle", "bundleIdentifier",
             "SMAppService", "mainAppService", "status", "registerAndReturnError:", "unregisterAndReturnError:", "openSystemSettingsLoginItems",
             // Windows
-            "SetProcessDpiAwarenessContext", "GetModuleHandleW", "GetModuleFileNameW", "InitCommonControlsEx", "CreateWindowExW", "DestroyWindow",
+            "SetProcessDpiAwarenessContext", "GetModuleHandleW", "GetModuleFileNameW", "InitCommonControlsEx", "CreateWindowExW", "DestroyWindow", "IsWindow",
             "SendMessageW", "PostMessageW", "MsgWaitForMultipleObjectsEx", "PeekMessageW", "DispatchMessageW", "SetForegroundWindow", "GetCursorPos",
             "GetSystemMetrics", "Shell_NotifyIconW", "ShellExecuteW", "CreatePopupMenu", "AppendMenuW", "TrackPopupMenuEx", "DestroyMenu",
             "GetDC", "ReleaseDC", "CreateCompatibleDC", "DeleteDC", "CreateCompatibleBitmap", "SelectObject", "DeleteObject", "CreateFontW", "GetTextFaceW",

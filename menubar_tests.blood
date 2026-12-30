@@ -123,3 +123,12 @@ test "rows after a menu that failed are not inside it" {
 test "pressing Quit stops the bar" {
     assert !press("Quit", { mut b => b.quit("Quit") }).running
 }
+
+test "a link needs a scheme, so a path to a program is not one" {
+    for s in ["https://example.com", "ms-settings:storagesense", "x-apple.systempreferences:a", "mailto:me@example.com", "file:///tmp"] { assert is_url(s) }
+    for s in ["", "C:\\run.exe", "\\\\host\\run.exe", "/bin/sh", "run.exe", ":x", "a b:c", "1a:b"] { assert !is_url(s) }
+}
+
+test "a very long wait is still a wait" {
+    assert wait_of(Options {}) == 0 && wait_of(Options { every: 60 }) == 60_000_000_000 && wait_of(Options { every: std.u64.MAX }) > 0
+}

@@ -121,18 +121,9 @@ priv fn get_sig(b: Vec<u8>, mut at: u64) -> str fails { std.Malformed } {
     get_text(b, mut at, n)?
 }
 
-/// Takes the first whole message off the front of `b`, or `None` if it hasn't all arrived.
-priv fn take_message(mut b: Vec<u8>) -> Option<Message> fails { std.Malformed } {
-    if b.len() < 16 { return .None }
-    if b[0] != 'l' { fail std.Malformed { at: 0 } }
-    let at: u64 = 4
-    let size = get_u32(b, mut at)?.to_u64()
-    let h = Head { kind: b[1], serial: get_u32(b, mut at)? }
-    let fields = get_u32(b, mut at)?.to_u64()
-    if size > MAX_MESSAGE || fields > MAX_MESSAGE { fail std.Malformed { at } }
-    let end = at + fields
-    let body = (end + 7) / 8 * 8
-    if b.len() < body + size { return .None }
+/// Reads the fields between `at` and `end`.
+priv fn read_fields(b: Vec<u8>, mut h: Head, from: u64, end: u64) fails { std.Malformed } {
+    let at = from
     while at < end {
         skip_to(mut at, 8)
         let code = get_u8(b, mut at)?
@@ -154,7 +145,33 @@ priv fn take_message(mut b: Vec<u8>) -> Option<Message> fails { std.Malformed } 
             _ => fail std.Malformed { at }
         }
     }
-    let out = Message { head: h, body: b.view_of()[body..body + size].to_vec() }
-    b = b.view_of()[body + size..].to_vec()
-    .Some(out)
+}
+
+/// Takes the first whole message off the front of `b`, or `None` if it hasn't all arrived. Any program
+/// can send us a message, so one that can't be read is dropped. Only broken lengths are `Malformed`.
+priv fn take_message(mut b: Vec<u8>) -> Option<Message> fails { std.Malformed } {
+    loop {
+        if b.len() < 16 { return .None }
+        // Computers that count the other way around say so in the first byte.
+        let swapped = b[0] == 'B'
+        if !swapped && b[0] != 'l' { fail std.Malformed { at: 0 } }
+        let numbers: Vec<u64> = []
+        for i in 1..4u64 {
+            let v: u64 = 0
+            for j in 0..4u64 { v = v << 8 | b[i * 4 + if swapped { j } else { 3 - j }].to_u64() }
+            numbers.push(v)
+        }
+        let size = numbers[0]
+        let fields = numbers[2]
+        if size > MAX_MESSAGE || fields > MAX_MESSAGE { fail std.Malformed { at: 4 } }
+        let end = 16 + fields
+        let body = (end + 7) / 8 * 8
+        if b.len() < body + size { return .None }
+        let h = Head { kind: b[1], serial: numbers[1].to_u32() }
+        let good = !swapped && (try read_fields(b, mut h, 16, end)).is_ok()
+        let out = Message { head: h, body: b.view_of()[body..body + size].to_vec() }
+        b = b.view_of()[body + size..].to_vec()
+        if good { return .Some(out) }
+        continue
+    }
 }

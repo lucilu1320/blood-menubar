@@ -249,7 +249,7 @@ priv fn run_mac(o: Options, draw: (mut Bar) -> () fails E) needs { Mac } fails E
     Mac.set_menu(item, menu)
     Mac.launched(app)
 
-    let wait = o.every * 1_000_000_000
+    let wait = wait_of(o)
     let bar = new_bar(.None)
     let due: u64 = 0
     let stale = true
@@ -261,7 +261,7 @@ priv fn run_mac(o: Options, draw: (mut Bar) -> () fails E) needs { Mac } fails E
             Mac.clear_array(clicked)
             match bar.rows[at].kind {
                 .Quit => break
-                .Link { url } => { if Mac.url(Mac.url_class(), text(url)) is .Some(u) { let _ = Mac.open_url(Mac.workspace(Mac.workspace_class()), u) } }
+                .Link { url } => { if is_url(url) && Mac.url(Mac.url_class(), text(url)) is .Some(u) { let _ = Mac.open_url(Mac.workspace(Mac.workspace_class()), u) } }
                 .Login => switch_login()
                 _ => {
                     let next = new_bar(.Some(hit_at(bar.rows, at)))

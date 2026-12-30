@@ -104,6 +104,18 @@ pub fn Bar.menu(mut b: Bar, text: str, look: Look = Look {}, draw: (mut Bar) -> 
 /// A row that opens a URL, such as a web page or settings pane.
 pub fn Bar.link(mut b: Bar, text: str, url: str, look: Look = Look {}) { let _ = b.add(.Link { url: url.clone() }, text, look) }
 
+/// Whether `s` starts with a scheme, such as `https:`. A plain path does not, so a link can't be made
+/// to run a program by accident.
+priv fn is_url(s: str) -> bool {
+    let n: u64 = 0
+    for c in std.bytes.of_str(s) {
+        if c == ':' { return n > 1 }
+        if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || n > 0 && (c >= '0' && c <= '9' || c == '+' || c == '-' || c == '.')) { return false }
+        n += 1
+    }
+    false
+}
+
 /// A row that turns "start at login" on and off. It needs the program to be in an `.app`, and is
 /// off otherwise.
 pub fn Bar.login(mut b: Bar, text: str) { let _ = b.add(.Login, text, Look {}) }

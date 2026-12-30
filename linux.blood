@@ -17,7 +17,7 @@ pub extern service Linux {
     priv fn close(fd: i32) -> i32 = "close"
     priv fn user() -> u32 = "getuid"
     priv fn process() -> i32 = "getpid"
-    priv fn setting(name: std.ffi.CStr) -> Option<str> = "getenv"
+    priv fn setting(name: std.ffi.CStr) -> Option<std.ffi.CStr> = "getenv"
     priv fn link(path: std.ffi.CStr, @ptr mut out: [u8], size: u64) -> i64 = "readlink"
     priv fn exists(path: std.ffi.CStr, mode: i32) -> i32 = "access"
     priv fn make_folder(path: std.ffi.CStr, mode: u32) -> i32 = "mkdir"
@@ -32,20 +32,52 @@ priv const MENU: str = "com.canonical.dbusmenu"
 priv const PROPERTIES: str = "org.freedesktop.DBus.Properties"
 priv const BUS: str = "org.freedesktop.DBus"
 
+/// A row the desktop has been told about. Desktops keep a tick or picture they were once given, so a
+/// row that gains or loses one counts as another row.
+priv struct Seen { hit: Hit, looks: str }
+
+/// Each row's number, which stays the same while the menu around it changes: `base`, plus its place in
+/// `rows`, plus one.
+priv struct Numbers { base: u32 = 0, rows: Vec<Seen> = [] }
+
 /// The connection to the desktop, and what it has been told so far.
 priv struct Tray {
     fd: i32
     serial: u32 = 0
     inbox: Vec<u8> = []
     name: str
-    /// A menu row's number is its place in this list, so it stays the same while the menu changes.
-    rows: Vec<Hit> = []
+    rows: Numbers = Numbers {}
+    /// The messages that asked for the icon to be shown, and for a link to be opened.
+    showing: u32 = 0
+    opening: u32 = 0
     drawings: u32 = 1
 }
 
+/// What the pictures and ticks depend on besides the app itself.
+@derive(Copy)
+priv struct Desk { kde: bool = false, at_login: bool = false }
+
+/// KDE's own name for an SF Symbol, where the usual name has no picture or the wrong one.
+priv fn kde_icon(name: str) -> str {
+    match name {
+        "bell" => "notifications"
+        "bolt" => "quickopen"
+        "calendar" => "view-calendar"
+        "clock" => "clock"
+        "drop" => "raindrop"
+        "flag" => "flag"
+        "globe" => "globe"
+        "link" => "link"
+        "message" => "dialog-messages"
+        "timer" => "chronometer"
+        _ => ""
+    }
+}
+
 /// The desktop's name for an SF Symbol. Other names are passed on, so any icon in the theme works.
-priv fn theme_icon(symbol: str) -> str {
+priv fn theme_icon(symbol: str, desk: Desk) -> str {
     let name = symbol.replace(".fill", "")
+    if desk.kde && kde_icon(name) != "" { return kde_icon(name) }
     let found = match name {
         "" => "application-x-executable"
         "internaldrive" => "drive-harddisk"
@@ -128,7 +160,7 @@ priv fn item_settings() -> Vec<str> {
 }
 
 /// One setting of the icon. Answers `false` if there is no such setting.
-priv fn put_item(mut b: Vec<u8>, bar: Bar, app: str, name: str) -> bool {
+priv fn put_item(mut b: Vec<u8>, bar: Bar, app: str, desk: Desk, name: str) -> bool {
     let color = alert(bar)
     let title = if bar.title.is_empty() { app } else { bar.title }
     match name {
@@ -137,7 +169,7 @@ priv fn put_item(mut b: Vec<u8>, bar: Bar, app: str, name: str) -> bool {
         "Title" => any_text(mut b, title)
         "Status" => any_text(mut b, "Active")
         "WindowId" => any_number(mut b, 0)
-        "IconName" => any_text(mut b, if color is .None { theme_icon(bar.icon) } else { "" })
+        "IconName" => any_text(mut b, if color is .None { theme_icon(bar.icon, desk) } else { "" })
         "IconPixmap" => { put_sig(mut b, "a(iiay)"); put_pictures(mut b, color) }
         "ItemIsMenu" => any_flag(mut b, true)
         "Menu" => { put_sig(mut b, "o"); put_str(mut b, "/MenuBar") }
@@ -176,7 +208,7 @@ priv fn notes(bar: Bar) -> str {
 }
 
 /// How a row looks.
-priv fn put_look(mut b: Vec<u8>, row: Row, at_login: bool) {
+priv fn put_look(mut b: Vec<u8>, row: Row, desk: Desk) {
     put_list(mut b, 8) { mut b =>
         if row.kind == .Separator {
             put_key(mut b, "type"); any_text(mut b, "separator")
@@ -184,18 +216,18 @@ priv fn put_look(mut b: Vec<u8>, row: Row, at_login: bool) {
             // One underscore would underline the next letter.
             put_key(mut b, "label"); any_text(mut b, row.text.replace("_", "__"))
             put_key(mut b, "enabled"); any_flag(mut b, row.look.enabled && row.kind != .Note)
-            if !row.look.icon.is_empty() { put_key(mut b, "icon-name"); any_text(mut b, theme_icon(row.look.icon)) }
+            if !row.look.icon.is_empty() { put_key(mut b, "icon-name"); any_text(mut b, theme_icon(row.look.icon, desk)) }
             if row.kind == .Menu { put_key(mut b, "children-display"); any_text(mut b, "submenu") }
             if row.look.ticked || row.kind == .Login {
                 put_key(mut b, "toggle-type"); any_text(mut b, "checkmark")
-                put_key(mut b, "toggle-state"); any_number(mut b, if row.look.ticked || at_login { 1 } else { 0 })
+                put_key(mut b, "toggle-state"); any_number(mut b, if row.look.ticked || desk.at_login { 1 } else { 0 })
             }
         }
     }
 }
 
 /// The row at `at` with everything inside it, or with `None` the whole menu.
-priv fn put_rows(mut b: Vec<u8>, rows: Vec<Row>, numbers: Vec<u32>, at: Option<u64>, at_login: bool) {
+priv fn put_rows(mut b: Vec<u8>, rows: Vec<Row>, numbers: Vec<u32>, at: Option<u64>, desk: Desk) {
     pad(mut b, 8)
     let first: u64 = 0
     let depth: u64 = 0
@@ -206,7 +238,7 @@ priv fn put_rows(mut b: Vec<u8>, rows: Vec<Row>, numbers: Vec<u32>, at: Option<u
         }
         .Some(i) => {
             put_u32(mut b, numbers[i])
-            put_look(mut b, rows[i], at_login)
+            put_look(mut b, rows[i], desk)
             first = i + 1
             depth = rows[i].depth + 1
         }
@@ -216,29 +248,40 @@ priv fn put_rows(mut b: Vec<u8>, rows: Vec<Row>, numbers: Vec<u32>, at: Option<u
         while i < rows.len() && rows[i].depth >= depth {
             if rows[i].depth == depth {
                 put_sig(mut b, "(ia{sv}av)")
-                put_rows(mut b, rows, numbers, .Some(i), at_login)
+                put_rows(mut b, rows, numbers, .Some(i), desk)
             }
             i += 1
         }
     }
 }
 
+priv fn looks_of(row: Row) -> str { "${row.look.ticked} ${row.kind} ${row.look.icon}" }
+
 /// The number of each row, adding the ones not seen before.
-priv fn number_rows(mut seen: Vec<Hit>, rows: Vec<Row>) -> Vec<u32> {
-    if seen.len() > 4096 { seen.clear() }
+priv fn number_rows(mut n: Numbers, rows: Vec<Row>) -> Vec<u32> {
     let out: Vec<u32> = []
     for i in 0..rows.len() {
         let hit = hit_at(rows, i)
-        let at = seen.find_index({ h => h.path == hit.path && h.skip == hit.skip })
-        if at is .Some(n) { out.push(n.to_u32() + 1) } else { seen.push(move hit); out.push(seen.len().to_u32()) }
+        let looks = looks_of(rows[i])
+        let at = n.rows.find_index({ s => s.hit.path == hit.path && s.hit.skip == hit.skip && s.looks == looks })
+        if at is .None { n.rows.push(Seen { hit, looks }) }
+        out.push(n.base + (at ?? n.rows.len() - 1).to_u32() + 1)
     }
     out
 }
 
+/// Starts the list again once it's long, as it gets with a clock in the menu. Old numbers are never
+/// used again, so a late click can't reach another row.
+priv fn forget_old(mut n: Numbers, rows: Vec<Row>) {
+    if n.rows.len() <= 4096 + rows.len() * 2 { return }
+    n.base = if n.base > 2_000_000_000 { 0 } else { n.base + n.rows.len().to_u32() }
+    n.rows.clear()
+}
+
 /// Where a numbered row is now, if it's still there.
-priv fn row_of(seen: Vec<Hit>, rows: Vec<Row>, number: u32) -> Option<u64> {
-    if number == 0 || number.to_u64() > seen.len() { return .None }
-    let want = seen[number.to_u64() - 1]
+priv fn row_of(n: Numbers, rows: Vec<Row>, number: u32) -> Option<u64> {
+    if number <= n.base || (number - n.base).to_u64() > n.rows.len() { return .None }
+    let want = n.rows[(number - n.base).to_u64() - 1].hit
     let left = want.skip
     for i in 0..rows.len() {
         if rows[i].path == want.path { if left == 0 { return .Some(i) }; left -= 1 }
@@ -258,14 +301,22 @@ priv fn program_linux() -> (str, str) needs { Linux } {
     let b: Vec<u8> = Vec.filled(4096, 0)
     let n = with_c("/proc/self/exe") { p => Linux.link(p, mut b, 4096) }
     let path = if n > 0 { std.text.from_utf8_slice(b.view_of()[..n.to_u64()]) ?? "" } else { "" }
+    // Linux adds this if the file was replaced while the program ran, as an update does.
+    path = path.replace(" (deleted)", "")
     let parts = path.split("/")
     (path, parts[parts.len() - 1].clone())
 }
 
+/// A setting of the session, or nothing if it isn't set or isn't text.
+priv fn setting(name: std.ffi.CStr) -> str needs { Linux } {
+    let .Some(v) = Linux.setting(name) else { return "" }
+    v.to_str() ?? ""
+}
+
 /// The folder of programs to start at login, and this program's file in it.
 priv fn login_file() -> (str, str) needs { Linux } {
-    let set = Linux.setting(c"XDG_CONFIG_HOME") ?? ""
-    let home = if set.is_empty() { "${Linux.setting(c"HOME") ?? ""}/.config" } else { set }
+    let set = setting(c"XDG_CONFIG_HOME")
+    let home = if set.is_empty() { "${setting(c"HOME")}/.config" } else { set }
     let (_, name) = program_linux()
     ("$home/autostart", "$home/autostart/$name.desktop")
 }
@@ -336,7 +387,7 @@ priv fn receive(fd: i32, mut inbox: Vec<u8>) -> bool needs { Linux } {
 priv fn open_bus() -> Option<i32> needs { Linux } {
     let fd = Linux.socket(1, 0x80001, 0)
     if fd < 0 { return .None }
-    let address = bus_address(Linux.setting(c"DBUS_SESSION_BUS_ADDRESS") ?? "", Linux.user())
+    let address = bus_address(setting(c"DBUS_SESSION_BUS_ADDRESS"), Linux.user())
     let hex = ""
     for c in std.bytes.of_str("${Linux.user()}") { hex.push("3"); hex.push_u64((c - '0').to_u64()) }
     let answer: Vec<u8> = []
@@ -358,6 +409,7 @@ priv fn announce(mut t: Tray) needs { Linux } {
     let body: Vec<u8> = []
     put_str(mut body, t.name)
     post(mut t, Head { to: WATCHER, path: "/StatusNotifierWatcher", of: WATCHER, member: "RegisterStatusNotifierItem", sig: "s" }, body)
+    t.showing = t.serial
 }
 
 /// Says that the icon, its text and its menu may have changed.
@@ -374,45 +426,54 @@ priv fn tell_changes(mut t: Tray, bar: Bar) needs { Linux } {
     post(mut t, Head { kind: SIGNAL, path: "/MenuBar", of: MENU, member: "LayoutUpdated", sig: "ui" }, body)
 }
 
-/// Answers one question from the desktop. A click answers the number of its row.
-priv fn answer(mut t: Tray, m: Message, bar: Bar, app: str) -> Option<u32> needs { Linux } fails { std.Malformed } {
-    let h = m.head
-    if h.kind == ERROR && h.error.contains("ServiceUnknown") {
-        say("this desktop shows no app icons yet. On GNOME, turn on the AppIndicator extension.")
+/// Steps over a value of any type. Clicks only ever carry a number or a word.
+priv fn skip_any(b: Vec<u8>, mut at: u64) fails { std.Malformed } {
+    match get_sig(b, mut at)? {
+        "i" | "u" | "b" => { let _ = get_u32(b, mut at)? }
+        "s" => { let _ = get_str(b, mut at)? }
+        _ => fail std.Malformed { at }
     }
+}
+
+/// Answers one question from the desktop, and gives the numbers of the rows that were clicked.
+priv fn answer(mut t: Tray, m: Message, bar: Bar, app: str) -> Vec<u32> needs { Linux } fails { std.Malformed } {
+    let h = m.head
+    if h.kind == ERROR && h.reply == t.showing { say("this desktop shows no app icons yet. On GNOME, turn on the AppIndicator extension.") }
+    if h.kind == ERROR && h.reply == t.opening { say("could not open the link: ${h.error}") }
     let at: u64 = 0
     if h.kind == SIGNAL && h.member == "NameOwnerChanged" {
         // The name, who had it, and who has it now, which is nobody while the desktop restarts.
         for _ in 0..2u64 { let _ = get_str(m.body, mut at)? }
         if !get_str(m.body, mut at)?.is_empty() { announce(mut t) }
     }
-    if h.kind != CALL { return .None }
+    if h.kind != CALL { return [] }
     let body: Vec<u8> = []
     let sig = ""
-    let clicked: Option<u32> = .None
+    let clicked: Vec<u32> = []
     let known = true
     let on_menu = h.path == "/MenuBar"
     let numbers = number_rows(mut t.rows, bar.rows)
+    let desk = Desk { kde: setting(c"XDG_CURRENT_DESKTOP").contains("KDE"), at_login: starts_at_login_linux() }
     match h.member {
         "Get" => {
             let _ = get_str(m.body, mut at)?
             let name = get_str(m.body, mut at)?
             sig = "v"
-            known = if on_menu { put_menu_setting(mut body, name) } else { put_item(mut body, bar, app, name) }
+            known = if on_menu { put_menu_setting(mut body, name) } else { put_item(mut body, bar, app, desk, name) }
         }
         "GetAll" => {
             sig = "a{sv}"
             put_list(mut body, 8) { mut b =>
                 for name in if on_menu { menu_settings() } else { item_settings() } {
                     put_key(mut b, name)
-                    let _ = if on_menu { put_menu_setting(mut b, name) } else { put_item(mut b, bar, app, name) }
+                    let _ = if on_menu { put_menu_setting(mut b, name) } else { put_item(mut b, bar, app, desk, name) }
                 }
             }
         }
         "GetLayout" => {
             sig = "u(ia{sv}av)"
             put_u32(mut body, t.drawings)
-            put_rows(mut body, bar.rows, numbers, row_of(t.rows, bar.rows, get_u32(m.body, mut at)?), starts_at_login_linux())
+            put_rows(mut body, bar.rows, numbers, row_of(t.rows, bar.rows, get_u32(m.body, mut at)?), desk)
         }
         "GetGroupProperties" => {
             sig = "a(ia{sv})"
@@ -420,27 +481,31 @@ priv fn answer(mut t: Tray, m: Message, bar: Bar, app: str) -> Option<u32> needs
             let end = at + std.num.min(size, m.body.len())
             let asked: Vec<u32> = []
             while at < end { asked.push(get_u32(m.body, mut at)?) }
-            let on = starts_at_login_linux()
             put_list(mut body, 8) { mut b =>
                 for i in 0..bar.rows.len() {
-                    if asked.is_empty() || asked.contains(numbers[i]) { pad(mut b, 8); put_u32(mut b, numbers[i]); put_look(mut b, bar.rows[i], on) }
+                    if asked.is_empty() || asked.contains(numbers[i]) { pad(mut b, 8); put_u32(mut b, numbers[i]); put_look(mut b, bar.rows[i], desk) }
                 }
             }
         }
         "Event" => {
             let row = get_u32(m.body, mut at)?
-            if get_str(m.body, mut at)? == "clicked" { clicked = .Some(row) }
+            if get_str(m.body, mut at)? == "clicked" { clicked.push(row) }
         }
         "EventGroup" => {
             sig = "ai"
-            let _ = get_u32(m.body, mut at)?
-            skip_to(mut at, 8)
-            let row = get_u32(m.body, mut at)?
-            if get_str(m.body, mut at)? == "clicked" { clicked = .Some(row) }
             put_u32(mut body, 0)
+            let _ = get_u32(m.body, mut at)?
+            while at < m.body.len() {
+                skip_to(mut at, 8)
+                let row = get_u32(m.body, mut at)?
+                if get_str(m.body, mut at)? == "clicked" { clicked.push(row) }
+                skip_any(m.body, mut at)?
+                let _ = get_u32(m.body, mut at)?
+            }
         }
-        "AboutToShow" => { sig = "b"; put_bool(mut body, false) }
-        "AboutToShowGroup" => { sig = "aiai"; put_u32(mut body, 0); put_u32(mut body, 0) }
+        // KDE only reads a menu inside the menu again if told that it has changed.
+        "AboutToShow" => { sig = "b"; put_bool(mut body, true) }
+        "AboutToShowGroup" => { sig = "aiai"; body = m.body.clone(); pad(mut body, 4); put_u32(mut body, 0) }
         "Ping" | "Activate" | "SecondaryActivate" | "ContextMenu" | "Scroll" | "ProvideXdgActivationToken" => {}
         _ => known = false
     }
@@ -456,6 +521,7 @@ priv fn open_link(mut t: Tray, url: str) needs { Linux } {
     put_str(mut body, url)
     put_list(mut body, 8) { _ => }
     post(mut t, Head { to: "org.freedesktop.portal.Desktop", path: "/org/freedesktop/portal/desktop", of: "org.freedesktop.portal.OpenURI", member: "OpenURI", sig: "ssa{sv}" }, body)
+    t.opening = t.serial
 }
 
 priv fn run_linux(o: Options, draw: (mut Bar) -> () fails E) needs { Linux } fails E {
@@ -473,7 +539,7 @@ priv fn run_linux(o: Options, draw: (mut Bar) -> () fails E) needs { Linux } fai
     put_str(mut rule, "type='signal',sender='$BUS',member='NameOwnerChanged',arg0='$WATCHER'")
     post(mut t, Head { to: BUS, path: "/org/freedesktop/DBus", of: BUS, member: "AddMatch", sig: "s" }, rule)
 
-    let wait = o.every * 1_000_000_000
+    let wait = wait_of(o)
     let bar = new_bar(.None)
     let due: u64 = 0
     let stale = true
@@ -484,6 +550,7 @@ priv fn run_linux(o: Options, draw: (mut Bar) -> () fails E) needs { Linux } fai
             draw(mut next)?
             let same = next.title == bar.title && next.icon == bar.icon && next.color == bar.color && next.pill == bar.pill && next.rows == bar.rows
             bar = move next
+            forget_old(mut t.rows, bar.rows)
             if !told { announce(mut t); told = true } else if stale || !same { tell_changes(mut t, bar) }
             due = std.perf.now_ns() + wait
             stale = false
@@ -497,7 +564,7 @@ priv fn run_linux(o: Options, draw: (mut Bar) -> () fails E) needs { Linux } fai
         let clicks: Vec<u32> = []
         try {
             while take_message(mut t.inbox)? is .Some(m) {
-                if (try answer(mut t, m, bar, app)) is .Ok(.Some(n)) { clicks.push(n) }
+                if (try answer(mut t, m, bar, app)) is .Ok(some) { clicks.append_copy(some) }
             }
         } catch { std.Malformed { .. } => { say("the desktop sent something unreadable"); return } }
         for n in clicks {
@@ -505,7 +572,7 @@ priv fn run_linux(o: Options, draw: (mut Bar) -> () fails E) needs { Linux } fai
             if !bar.rows[at].look.enabled { continue }
             match bar.rows[at].kind {
                 .Quit => return
-                .Link { url } => open_link(mut t, url)
+                .Link { url } => if is_url(url) { open_link(mut t, url) }
                 .Login => switch_login_linux()
                 .Item => {
                     let next = new_bar(.Some(hit_at(bar.rows, at)))

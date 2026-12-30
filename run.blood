@@ -7,6 +7,9 @@ pub bundle Host = { Mac, Win, Linux }
 @derive(Copy)
 pub struct Options { pub every: u64 = 0 }
 
+/// The time between drawings in nanoseconds, or `0` for none. More than 30 years counts as 30 years.
+priv fn wait_of(o: Options) -> u64 { std.num.min(o.every, 1_000_000_000) * 1_000_000_000 }
+
 /// Puts an item in the menu bar on a Mac, or in the tray on Windows and Linux, and runs until a `quit` row is clicked or `draw` calls `stop`.
 ///
 /// `draw` describes the item and its menu. It runs at the start, after each click and, with

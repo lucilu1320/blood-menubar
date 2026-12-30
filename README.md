@@ -74,7 +74,7 @@ echo 'export PATH="$HOME/.blood/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
 
 ```sh
 blood new water && cd water
-blood pkg add github:lucilu1320/blood-menubar@v0.5.0 --name menubar --allow-ffi
+blood pkg add github:lucilu1320/blood-menubar@v0.5.1 --name menubar --allow-ffi
 ```
 
 **3. Replace `main.blood`** with the example above, then run it:
@@ -113,6 +113,7 @@ A drop appears in your menu bar. Change the code and run it again to see the dif
 - **Rows and menus with changing text need an `id`**, such as `bar.item("Pause ($left left)", id: "pause")`. A click finds its row by that name. Without one it uses the text, and is missed if the text has changed since the menu was drawn.
 - **Your drawing code can fail.** Write `menubar.run { .. }?` and list the failure on `main`, as [Free Space](examples/freespace/main.blood) does.
 - **An open menu doesn't change.** It updates once it closes.
+- **Only give `bar.link` addresses you trust.** Plain paths are ignored, but a `file://` address can still open a program.
 - **Slow work freezes the menu**, because it runs on the main thread.
 - **It can't share an app with Blood's `ui` windows yet.** Both need to run the main loop.
 
@@ -148,9 +149,9 @@ It works on desktops that show app icons, such as Ubuntu, KDE and Xfce. Plain GN
 
 - **Text beside the icon** shows on Ubuntu and GNOME. Elsewhere it shows when you point at the icon.
 - **A colored icon or pill** becomes a square in that color.
-- **Icons come from your desktop's theme.** The names listed for Windows work, and so does any name from the theme, such as `folder-music-symbolic`.
+- **Icons come from your desktop's theme.** The names listed for Windows work, using the closest picture the theme has. On GNOME `drop` shows rain and there is no `heart`. Any name from the theme works too, such as `folder-music-symbolic`.
 - **`key` on a row** does nothing yet.
-- **`bar.link`** opens web pages, but not `file://` paths.
+- **`bar.link`** opens web pages, but not `file://` paths. It asks the desktop's portal (`xdg-desktop-portal`), which most desktops include.
 
 To install Blood, you need Clang 16 or later:
 
@@ -160,7 +161,7 @@ curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
 echo 'export PATH="$HOME/.blood/bin:$PATH"' >> ~/.bashrc && source ~/.bashrc
 ```
 
-It's tested on Ubuntu 26.04 and Xfce. KDE hasn't been tried yet.
+It's tested on Ubuntu 26.04, KDE Plasma 6 and Xfce, with real clicks.
 
 ## Test your menu
 

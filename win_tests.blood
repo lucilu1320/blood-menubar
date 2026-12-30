@@ -2,7 +2,7 @@
 namespace menubar
 
 test "an icon with no picture says the start of the title" {
-    assert short("240 GB") == "240" && short("2.3 GB") == "2.3" && short("82.5 GB") == "82" && short("") == ""
+    assert short("240 GB") == "240" && short("2.3 GB") == "2.3" && short("82.5 GB") == "82" && short("") == "" && short(" 3 left") == "3"
     assert short("Näin") == "Näi" && short("🩸 5") == "🩸"
 }
 
