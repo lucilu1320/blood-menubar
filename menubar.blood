@@ -5,6 +5,13 @@ namespace menubar
 @derive(Eq, Show)
 pub enum Kind { Item, Note, Separator, Menu, Link { url: str }, Login, Quit }
 
+/// `Auto` is black or white to suit the menu bar. The rest are macOS's own colors.
+@derive(Copy, Eq, Show)
+pub enum Color { Auto, Red, Orange, Yellow, Green, Blue, Purple }
+
+@derive(Copy)
+pub struct IconLook { pub color: Color = .Auto }
+
 /// How a row looks. `icon` is an SF Symbol name, and `key` a letter pressed with Command.
 /// A click finds its row by `id`, or by its text without one, so give rows with changing text an `id`.
 @derive(Eq, Show)
@@ -39,6 +46,7 @@ priv fn hit_at(rows: Vec<Row>, at: u64) -> Hit {
 pub struct Bar {
     pub title: str
     pub icon: str
+    pub color: Color
     pub rows: Vec<Row>
     pub running: bool
     priv above: Vec<str>
@@ -46,7 +54,7 @@ pub struct Bar {
 }
 
 priv fn new_bar(move hit: Option<Hit>) -> Bar {
-    Bar { title: "", icon: "", rows: [], running: true, above: [], hit: move hit }
+    Bar { title: "", icon: "", color: .Auto, rows: [], running: true, above: [], hit: move hit }
 }
 
 /// Adds a row and says whether it was clicked.
@@ -65,8 +73,12 @@ priv fn Bar.add(mut b: Bar, kind: Kind, text: str, look: Look) -> bool {
 /// The text in the menu bar.
 pub fn Bar.title(mut b: Bar, text: str) { b.title = text.clone() }
 
-/// The icon in the menu bar: an SF Symbol name, such as `internaldrive`.
-pub fn Bar.icon(mut b: Bar, symbol: str) { b.icon = symbol.clone() }
+/// The icon in the menu bar: an SF Symbol name, such as `internaldrive`. Give it a color to call for
+/// attention.
+pub fn Bar.icon(mut b: Bar, symbol: str, look: IconLook = IconLook {}) {
+    b.icon = symbol.clone()
+    b.color = look.color
+}
 
 /// A row to click. Answers `true` once for each click.
 pub fn Bar.item(mut b: Bar, text: str, look: Look = Look {}) -> bool { b.add(.Item, text, look) }
@@ -116,7 +128,8 @@ pub fn press(path: str, draw: (mut Bar) -> () fails E) -> Bar fails E {
 
 /// The bar and its menu as text, for tests.
 pub fn Bar.show(b: Bar) -> str {
-    let lines: Vec<str> = [if b.icon.is_empty() { b.title.clone() } else { "(${b.icon}) ${b.title}" }]
+    let color = if b.color == .Auto { "" } else { ", ${b.color}" }
+    let lines: Vec<str> = [if b.icon.is_empty() { b.title.clone() } else { "(${b.icon}$color) ${b.title}" }]
     for r in b.rows {
         let text = match r.kind {
             .Separator => "---"

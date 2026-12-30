@@ -39,6 +39,17 @@ pub extern service Mac {
     @objc("processName") priv fn process_name(p: Obj) -> Obj
     @objc_class("NSImage") priv fn image_class() -> Obj
     @objc("imageWithSystemSymbolName:accessibilityDescription:") priv fn symbol(c: Obj, name: Obj, label: Obj) -> Option<Obj>
+    @objc_class("NSColor") priv fn color_class() -> Obj
+    @objc("systemRedColor") priv fn red(c: Obj) -> Obj
+    @objc("systemOrangeColor") priv fn orange(c: Obj) -> Obj
+    @objc("systemYellowColor") priv fn yellow(c: Obj) -> Obj
+    @objc("systemGreenColor") priv fn green(c: Obj) -> Obj
+    @objc("systemBlueColor") priv fn blue(c: Obj) -> Obj
+    @objc("systemPurpleColor") priv fn purple(c: Obj) -> Obj
+    @objc_class("NSImageSymbolConfiguration") priv fn symbol_look_class() -> Obj
+    @objc("configurationWithHierarchicalColor:") priv fn symbol_look(c: Obj, color: Obj) -> Obj
+    @objc("imageWithSymbolConfiguration:") priv fn with_look(image: Obj, look: Obj) -> Option<Obj>
+    @objc("setTemplate:") priv fn set_template(image: Obj, on: bool)
     @objc("setImage:") priv fn set_image(on: Obj, image: Option<Obj>)
 
     @objc_class("NSMenu") priv fn menu_class() -> Obj
@@ -99,6 +110,23 @@ priv fn symbol(name: str) -> Option<Obj> needs { Mac } {
     Mac.symbol(Mac.image_class(), text(name), Mac.process_name(Mac.process(Mac.process_class())))
 }
 
+/// `image` in `color`, instead of the black or white of the menu bar.
+priv fn colored(image: Obj, color: Color) -> Obj needs { Mac } {
+    let c = Mac.color_class()
+    let paint = match color {
+        .Auto => return image
+        .Red => Mac.red(c)
+        .Orange => Mac.orange(c)
+        .Yellow => Mac.yellow(c)
+        .Green => Mac.green(c)
+        .Blue => Mac.blue(c)
+        .Purple => Mac.purple(c)
+    }
+    let .Some(out) = Mac.with_look(image, Mac.symbol_look(Mac.symbol_look_class(), paint)) else { return image }
+    Mac.set_template(out, false)
+    out
+}
+
 /// Fills `menu` with the rows from `at` that share its depth, and answers where it stopped.
 priv fn fill(menu: Obj, rows: Vec<Row>, at: u64, clicked: Obj) -> u64 needs { Mac } {
     let depth = rows[at].depth
@@ -151,7 +179,7 @@ priv fn switch_login() needs { Mac } {
 
 /// Shows `bar` in the menu bar.
 priv fn show(bar: Bar, button: Obj, menu: Obj, clicked: Obj) needs { Mac } {
-    let image = symbol(bar.icon)
+    let image = symbol(bar.icon).map { move i => colored(i, bar.color) }
     // With nothing to show the item would be invisible, so a mistyped icon shows its name.
     let title = if bar.title.is_empty() && image is .None { bar.icon } else { bar.title }
     Mac.set_image(button, image)

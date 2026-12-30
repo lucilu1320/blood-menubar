@@ -10,6 +10,7 @@ extern service Peek {
     @objc("isEnabled") fn enabled(item: Obj) -> bool
     @objc("isSeparatorItem") fn separator(item: Obj) -> bool
     @objc("submenu") fn submenu(item: Obj) -> Option<Obj>
+    @objc("isTemplate") fn template(image: Obj) -> bool
     @objc("performActionForItemAtIndex:") fn click(menu: Obj, i: i64)
 }
 
@@ -48,6 +49,19 @@ test "the macOS menu has the rows that were drawn, and a click finds its row" {
         Peek.click(deeper, 0)
         assert Mac.count(clicked) == 1
         assert bar.rows[Mac.tag(Mac.at(clicked, 0)).to_u64()].path == "More > Deeper > Näin 🩸"
+    }
+}
+
+test "every color makes a colored icon, and Auto leaves it to the menu bar" {
+    provide { Mac, Peek } {
+        let pool = Mac.pool_push()
+        defer Mac.pool_pop(pool)
+        let .Some(plain) = symbol("bolt") else { fail std.NotFound {} }
+        assert Peek.template(colored(plain, .Auto))
+        for c in [Color.Red, Color.Orange, Color.Yellow, Color.Green, Color.Blue, Color.Purple] {
+            assert !Peek.template(colored(plain, c))
+        }
+        assert Peek.template(plain)
     }
 }
 

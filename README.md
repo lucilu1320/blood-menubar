@@ -31,7 +31,7 @@ It's written only in Blood, with no Objective-C files, no `std.Unsafe` and no ot
 
 ```sh
 blood new water && cd water
-blood pkg add github:lucilu1320/blood-menubar@v0.1.0 --name menubar --allow-ffi
+blood pkg add github:lucilu1320/blood-menubar@v0.2.0 --name menubar --allow-ffi
 ```
 
 Replace `main.blood` with the example above, then run it:
@@ -48,6 +48,7 @@ blood run
 |---|---|
 | `bar.title("212 GB")` | Text in the menu bar |
 | `bar.icon("internaldrive")` | Icon in the menu bar, by its [SF Symbols](https://developer.apple.com/sf-symbols/) name |
+| `bar.icon("bolt", color: .Red)` | The same in color: `.Red`, `.Orange`, `.Yellow`, `.Green`, `.Blue` or `.Purple` |
 | `if bar.item("Refresh") { .. }` | A row to click |
 | `bar.menu("Size") { mut bar => .. }` | A row that opens another menu |
 | `bar.link("Website", "https://example.com")` | A row that opens a URL: a web page, `file://` path or settings pane |
@@ -103,15 +104,17 @@ Copy [`app.sh`](app.sh) into your project. It builds a signed `.app` with no Doc
 sh app.sh water.main "Water" com.example.water
 ```
 
+For an app icon, put `ICON=icon.png` in front, with a square picture of 1024 by 1024 pixels.
+
 Move the app to your Applications folder before you turn on starting at login. It's signed for your own Mac. To share the app, set `SIGN_AS` to your Developer ID and have Apple notarize it.
 
 ## Example
 
-[Free Space](examples/freespace/main.blood) shows how much disk space is left, and changes its icon when less than a tenth is.
+[Free Space](examples/freespace/main.blood) shows how much disk space is left. Its icon turns orange when less than a tenth is free, and red below a twentieth.
 
 ```sh
 git clone https://github.com/lucilu1320/blood-menubar && cd blood-menubar
-sh app.sh freespace.main "Free Space" org.example.freespace
+ICON=examples/freespace/icon.png sh app.sh freespace.main "Free Space" org.example.freespace
 open "Free Space.app"
 ```
 

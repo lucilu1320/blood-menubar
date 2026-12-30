@@ -1,6 +1,6 @@
 Package {
     name: "menubar"
-    version: "0.1.0"
+    version: "0.2.0"
     caps: []
     ffi: Ffi {
         symbols: [
@@ -10,6 +10,8 @@ Package {
             "NSStatusBar", "systemStatusBar", "statusItemWithLength:", "button", "setMenu:", "setImagePosition:",
             "NSFont", "monospacedDigitSystemFontOfSize:weight:", "setFont:",
             "NSImage", "imageWithSystemSymbolName:accessibilityDescription:", "setImage:",
+            "NSColor", "systemRedColor", "systemOrangeColor", "systemYellowColor", "systemGreenColor", "systemBlueColor", "systemPurpleColor",
+            "NSImageSymbolConfiguration", "configurationWithHierarchicalColor:", "imageWithSymbolConfiguration:", "setTemplate:",
             "NSString", "stringWithUTF8String:", "NSProcessInfo", "processInfo", "processName",
             "NSMenu", "new", "addItem:", "removeAllItems", "setAutoenablesItems:",
             "NSMenuItem", "separatorItem", "sectionHeaderWithTitle:", "setTitle:", "setTag:", "tag", "setState:",
@@ -19,7 +21,7 @@ Package {
             "NSBundle", "mainBundle", "bundleIdentifier",
             "SMAppService", "mainAppService", "status", "registerAndReturnError:", "unregisterAndReturnError:", "openSystemSettingsLoginItems",
             // Read back by mac_tests.blood.
-            "numberOfItems", "itemAtIndex:", "title", "isEqualToString:", "state", "isEnabled", "isSeparatorItem", "submenu", "performActionForItemAtIndex:",
+            "numberOfItems", "itemAtIndex:", "title", "isEqualToString:", "state", "isEnabled", "isSeparatorItem", "isTemplate", "submenu", "performActionForItemAtIndex:",
         ]
         macos: Link { frameworks: ["AppKit", "ServiceManagement"] }
     }

@@ -23,6 +23,12 @@ test "a bar shows what was drawn" {
         """
 }
 
+test "an icon has the menu bar's own color unless it is given one" {
+    assert look({ mut b => b.icon("drop") }).color == .Auto
+    let bar = look { mut b => b.icon("drop", color: .Blue) }
+    assert bar.color == .Blue && bar.show() == "(drop, Color.Blue) "
+}
+
 test "only the pressed row answers true, and the bar is drawn again after it" {
     let n: u64 = 0
     let bar = press("Add") { mut b =>

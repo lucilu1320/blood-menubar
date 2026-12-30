@@ -11,13 +11,21 @@ struct Volume {
 
 extern service Disk { fn statvfs(path: std.ffi.CStr, mut v: Volume) -> i32 fails { std.os.Errno } = "statvfs" }
 
-/// Sizes the way Finder writes them, in billions of bytes.
-fn gb(bytes: u64) -> str { "${bytes / 1_000_000_000} GB" }
+/// Sizes the way Finder counts them, in thousands: `2.3 GB`, `240 GB`, `1.8 TB`.
+fn size(bytes: u64) -> str {
+    let gb = bytes / 1_000_000_000
+    if gb >= 1000 { "${gb / 1000}.${gb % 1000 / 100} TB" } else if gb >= 10 { "$gb GB" } else { "$gb.${bytes / 100_000_000 % 10} GB" }
+}
+
+/// Orange below a tenth free, red below a twentieth.
+fn color(free: u64, total: u64) -> menubar.Color {
+    if free < total / 20 { .Red } else if free < total / 10 { .Orange } else { .Auto }
+}
 
 fn draw(mut bar: menubar.Bar, free: u64, total: u64) {
-    bar.icon(if free < total / 10 { "externaldrive.badge.exclamationmark" } else { "internaldrive" })
-    bar.title(gb(free))
-    bar.note("${gb(free)} free of ${gb(total)}")
+    bar.icon("internaldrive", color: color(free, total))
+    bar.title(size(free))
+    bar.note("${size(free)} free of ${size(total)}")
     bar.link("Open Storage Settings", "x-apple.systempreferences:com.apple.settings.Storage")
     bar.separator()
     bar.login("Start at Login")
@@ -34,9 +42,8 @@ pub fn main() fails { std.os.Errno } {
     }
 }
 
-test "shows the space left, and warns below a tenth" {
-    let roomy = menubar.look { mut b => draw(mut b, 212_400_000_000, 926_000_000_000) }
-    assert roomy.show() == """
+test "shows the space left" {
+    assert menubar.look({ mut b => draw(mut b, 212_400_000_000, 926_000_000_000) }).show() == """
         (internaldrive) 212 GB
         # 212 GB free of 926 GB
         Open Storage Settings
@@ -44,5 +51,18 @@ test "shows the space left, and warns below a tenth" {
         Start at Login
         Quit Free Space  ⌘Q
         """
-    assert menubar.look({ mut b => draw(mut b, 20_000_000_000, 926_000_000_000) }).icon == "externaldrive.badge.exclamationmark"
+}
+
+test "turns orange below a tenth, then red below a twentieth" {
+    let gb: u64 = 1_000_000_000
+    assert color(100 * gb, 1000 * gb) == .Auto && color(100 * gb - 1, 1000 * gb) == .Orange
+    assert color(50 * gb, 1000 * gb) == .Orange && color(50 * gb - 1, 1000 * gb) == .Red
+    assert color(0, 1000 * gb) == .Red && color(0, 0) == .Auto
+}
+
+test "sizes stay short from an empty disk to a huge one" {
+    let gb: u64 = 1_000_000_000
+    assert size(0) == "0.0 GB" && size(2_370_000_000) == "2.3 GB" && size(10 * gb) == "10 GB"
+    assert size(999 * gb) == "999 GB" && size(1000 * gb) == "1.0 TB" && size(16_050 * gb) == "16.0 TB"
+    assert size(std.u64.MAX) == "18446744.0 TB"
 }
