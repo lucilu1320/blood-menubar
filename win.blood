@@ -25,7 +25,13 @@ namespace menubar
 @derive(Copy)
 @repr(C) pub struct Box4 { priv left: i32 = 0, priv top: i32 = 0, priv right: i32 = 0, priv bottom: i32 = 0 }
 @derive(Copy)
+@repr(C) pub struct IconId { priv size: u32 = 40, priv window: u64 = 0, priv id: u32 = 1, priv guid: [u32; 4] = [0u32; 4] }
+@derive(Copy)
 @repr(C) pub struct Event { priv window: u64 = 0, priv message: u32 = 0, priv w: u64 = 0, priv l: i64 = 0, priv time: u32 = 0, priv at: Point = Point {}, priv extra: u32 = 0 }
+@repr(C) pub struct RowPicture {
+    priv size: u32 = 80, priv mask: u32 = 0x80, priv kind: u32 = 0, priv state: u32 = 0, priv id: u32 = 0, priv inner: u64 = 0, priv on: u64 = 0
+    priv off: u64 = 0, priv data: u64 = 0, priv text: u64 = 0, priv count: u32 = 0, priv picture: u64 = 0
+}
 @derive(Copy)
 @repr(C) pub struct Bitmap {
     priv size: u32 = 40, priv w: i32 = 0, priv h: i32 = 0, priv planes: u16 = 1, priv bits: u16 = 32, priv packing: u32 = 0
@@ -51,11 +57,16 @@ pub extern service Win {
     priv fn cursor(mut p: Point) -> i32 = "GetCursorPos"
     priv fn metric(which: i32) -> i32 = "GetSystemMetrics"
     priv fn notify(op: u32, note: Note) -> i32 = "Shell_NotifyIconW"
+    priv fn icon_area(id: IconId, mut area: Box4) -> i32 = "Shell_NotifyIconGetRect"
+    priv fn system(what: u32, n: u32, mut area: Box4, how: u32) -> i32 = "SystemParametersInfoW"
+    priv fn dpi() -> u32 = "GetDpiForSystem"
     priv fn open(window: u64, @ptr verb: [u16], @ptr url: [u16], args: u64, dir: u64, show: i32) -> u64 = "ShellExecuteW"
 
     priv fn new_menu() -> u64 = "CreatePopupMenu"
     priv fn add_row(menu: u64, flags: u32, id: u64, @ptr text: [u16]) -> i32 = "AppendMenuW"
     priv fn ask(menu: u64, flags: u32, x: i32, y: i32, window: u64, area: u64) -> i32 = "TrackPopupMenuEx"
+    priv fn set_picture(menu: u64, at: u32, by_place: i32, p: RowPicture) -> i32 = "SetMenuItemInfoW"
+    priv fn system_color(which: i32) -> u32 = "GetSysColor"
     priv fn drop_menu(menu: u64) -> i32 = "DestroyMenu"
 
     priv fn screen(window: u64) -> u64 = "GetDC"
@@ -63,6 +74,8 @@ pub extern service Win {
     priv fn new_dc(like: u64) -> u64 = "CreateCompatibleDC"
     priv fn drop_dc(dc: u64) -> i32 = "DeleteDC"
     priv fn new_bitmap(dc: u64, w: i32, h: i32) -> u64 = "CreateCompatibleBitmap"
+    priv fn picture(dc: u64, info: Bitmap, usage: u32, mut pixels: u64, file: u64, at: u32) -> u64 = "CreateDIBSection"
+    priv fn fill_picture(dc: u64, picture: u64, first: u32, lines: u32, @ptr pixels: [u8], info: Bitmap, usage: u32) -> i32 = "SetDIBits"
     priv fn pick(dc: u64, object: u64) -> u64 = "SelectObject"
     priv fn drop_object(object: u64) -> i32 = "DeleteObject"
     priv fn font(h: i32, w: i32, slant: i32, turn: i32, weight: i32, italic: u32, under: u32, strike: u32, set: u32, out: u32, clip: u32, quality: u32, family: u32, @ptr face: [u16]) -> u64 = "CreateFontW"
@@ -93,7 +106,7 @@ priv const LEFT_CLICK: i64 = 0x202
 priv const RIGHT_CLICK: i64 = 0x205
 
 /// How often to check that the icon is still there, because Explorer drops icons when it restarts.
-priv const CHECK_MS: u64 = 5000
+priv const CHECK_NS: u64 = 5_000_000_000
 
 priv fn wide(s: str) -> Vec<u16> { std.sys.utf8_to_utf16_nul(s.replace("\0", "")) }
 
@@ -208,6 +221,18 @@ priv fn short(title: str) -> str {
     out[..end].clone()
 }
 
+/// Colors a picture of white text on black for a menu row, which wants each color already faded by how
+/// see-through it is. `color` is as Windows has it, with red in the lowest byte.
+priv fn stamp(text: [u8], color: u32) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(text.len())
+    let c = color.to_u64()
+    for i in 0..text.len() / 4 {
+        let ink = text[i * 4 + 1].to_u64()
+        for v in [c >> 16 & 255, c >> 8 & 255, c & 255, 255] { out.push((v * ink / 255).to_u8()) }
+    }
+    out
+}
+
 /// Draws `text` in white on black, `side` pixels square, 4 bytes a pixel.
 priv fn drawn(text: Vec<u16>, faces: Vec<str>, height: u64, weight: i32, side: u64) -> Vec<u8> needs { Win } {
     let n = side.to_i32()
@@ -250,7 +275,7 @@ priv fn icon_of(bar: Bar) -> u64 needs { Win } {
     // A pill needs room around what's in it.
     let room = if bar.pill is .None { side } else { side * 3 / 4 }
     let picture = if symbol != 0 {
-        drawn([symbol], ["Segoe Fluent Icons", "Segoe MDL2 Assets"], room, 400, side)
+        drawn([symbol], ICON_FONTS, room, 400, side)
     } else {
         let words = short(bar.title)
         if words.is_empty() { words = short(bar.icon) }
@@ -306,25 +331,57 @@ priv fn switch_login_win() needs { Win } {
     }
 }
 
-/// Fills `menu` with the rows from `at` that share its depth, and answers where it stopped.
-priv fn fill_win(menu: u64, rows: Vec<Row>, at: u64) -> u64 needs { Win } {
+priv const ICON_FONTS: Vec<str> = ["Segoe Fluent Icons", "Segoe MDL2 Assets"]
+
+/// The picture for a row, to be freed with `drop_object`, or `0` if it has none.
+priv fn row_picture(look: Look) -> u64 needs { Win } {
+    let symbol = glyph(look.icon)
+    // Windows shows a tick and a picture in the same place, and the tick says more.
+    if symbol == 0 || look.ticked { return 0 }
+    let side = Win.metric(49).to_u64()
+    let pixels = stamp(drawn([symbol], ICON_FONTS, side, 400, side).view_of(), Win.system_color(if look.enabled { 7 } else { 17 }))
+    // Only this kind of picture can be see-through in a menu.
+    let n = side.to_i32()
+    let info = Bitmap { w: n, h: -n }
+    let inside: u64 = 0
+    let picture = Win.picture(0, info, 0, mut inside, 0, 0)
+    let _ = Win.fill_picture(0, picture, 0, n.to_u32(), pixels.view_of(), info, 0)
+    picture
+}
+
+/// A row's text, with its letter underlined, or added at the end as Windows does when it isn't there.
+priv fn row_text(row: Row) -> str {
+    let plain = row.text.replace("\t", " ")
+    let key = row.look.key
+    underlined(plain, key, "&") ?? "${plain.replace("&", "&&")}${if key.len() == 1 { " (&${key.upper()})" } else { "" }}"
+}
+
+/// Fills `menu` with the rows from `at` that share its depth, and answers where it stopped. Adds the
+/// pictures it makes to `pictures`.
+priv fn fill_win(menu: u64, rows: Vec<Row>, at: u64, mut pictures: Vec<u64>) -> u64 needs { Win } {
     let depth = rows[at].depth
     let i = at
+    let place: u32 = 0
     while i < rows.len() && rows[i].depth == depth {
         let row = rows[i]
         let id = i + 1
+        defer place += 1
         i += 1
-        let words = wide(row.text.replace("&", "&&").replace("\t", " "))
+        let words = wide(row_text(row))
         if row.kind == .Separator { let _ = Win.add_row(menu, 0x800, 0, words.view_of()); continue }
         let ticked = row.look.ticked || row.kind == .Login && starts_at_login()
         let flags: u32 = (if ticked { 0x8u32 } else { 0 }) | (if row.look.enabled && row.kind != .Note { 0u32 } else { 0x1 })
         if row.kind == .Menu {
             let inner = Win.new_menu()
-            if i < rows.len() && rows[i].depth > depth { i = fill_win(inner, rows, i) }
+            if i < rows.len() && rows[i].depth > depth { i = fill_win(inner, rows, i, mut pictures) }
             let _ = Win.add_row(menu, flags | 0x10, inner, words.view_of())
         } else {
             let _ = Win.add_row(menu, flags, id, words.view_of())
         }
+        let picture = row_picture(row.look)
+        if picture == 0 { continue }
+        let _ = Win.set_picture(menu, place, 1, RowPicture { picture })
+        pictures.push(picture)
     }
     i
 }
@@ -334,7 +391,9 @@ priv fn choose(bar: Bar, window: u64) -> Option<u64> needs { Win } {
     if bar.rows.is_empty() { return .None }
     let menu = Win.new_menu()
     defer { let _ = Win.drop_menu(menu) }
-    let _ = fill_win(menu, bar.rows, 0)
+    let pictures: Vec<u64> = []
+    defer { for p in pictures { let _ = Win.drop_object(p) } }
+    let _ = fill_win(menu, bar.rows, 0, mut pictures)
     let at = Point {}
     let _ = Win.cursor(mut at)
     // Without these two, the menu stays open when you click somewhere else.
@@ -356,75 +415,102 @@ priv fn tip_of(bar: Bar) -> [u16; 128] needs { Win } {
     out
 }
 
-/// Whether the icon was clicked since the last look.
-priv fn was_clicked(window: u64, rest: i64) -> bool needs { Win } {
-    let e = Event {}
-    while Win.peek(mut e, 0, 0, 0, 1) != 0 { let _ = Win.dispatch(e) }
-    let clicked = false
-    for i in 0..Win.send(window, COUNT_TICKS, 0, 0) - rest {
-        let what = Win.send(window, TICK, i.to_u64(), 0)
-        if what == LEFT_CLICK || what == RIGHT_CLICK { clicked = true }
-    }
-    let _ = Win.send(window, CLEAR_TICKS, 0, 0)
-    clicked
+priv fn notify_win(t: WinTray, n: Notice) needs { Win } {
+    let note = Note { window: t.window, flags: 0x10 }
+    // Without text there would be no notification, so a title on its own goes there.
+    let title = wide(if n.text.is_empty() { "" } else { n.title })
+    let words = wide(if n.text.is_empty() { n.title } else { n.text })
+    for i in 0..std.num.min(title.len(), 63) { note.info_title[i] = title[i] }
+    for i in 0..std.num.min(words.len(), 255) { note.info[i] = words[i] }
+    let _ = Win.notify(1, note)
 }
 
-priv fn run_win(o: Options, draw: (mut Bar) -> () fails E) needs { Win } fails E {
+/// The hidden window that clicks are reported to, and the icon as it was last shown.
+priv struct WinTray { window: u64 = 0, rest: i64 = 0, note: Note = Note {}, checked: u64 = 0 }
+
+priv fn open_win() -> WinTray needs { Win } {
     let _ = Win.dpi_aware(-4)
     let _ = Win.controls(Controls {})
     let class = wide("msctls_trackbar32")
     let name = wide("blood-menubar")
     let window = Win.window(0x80, class.view_of(), name.view_of(), 0x8000_0000, 0, 0, 1, 1, 0, 0, Win.module(0), 0)
-    defer { let _ = Win.close(window) }
     let _ = Win.send(window, 0x408, 0, 0x7FFF_FFFF)
     let _ = Win.send(window, CLEAR_TICKS, 0, 0)
-    let rest = Win.send(window, COUNT_TICKS, 0, 0)
+    WinTray { window, rest: Win.send(window, COUNT_TICKS, 0, 0), note: Note { window, flags: 0x7, message: ADD_TICK } }
+}
 
-    let wait = wait_of(o)
-    let bar = new_bar(.None)
-    let note = Note { window, flags: 0x7, message: ADD_TICK }
-    defer { let _ = Win.notify(2, Note { window }) }
-    let due: u64 = 0
-    let stale = true
-    // Windows closes the hidden window to ask the program to end.
-    while bar.running && Win.alive(window) != 0 {
-        if stale || wait > 0 && std.perf.now_ns() >= due {
-            let next = new_bar(.None)
-            draw(mut next)?
-            bar = move next
-            let old = note.icon
-            note.icon = icon_of(bar)
-            note.tip = tip_of(bar)
-            if Win.notify(1, note) == 0 { let _ = Win.notify(0, note) }
-            if old != 0 { let _ = Win.drop_icon(old) }
-            due = std.perf.now_ns() + wait
-            stale = false
-            continue
-        }
-        let clicked = was_clicked(window, rest)
-        let now = std.perf.now_ns()
-        let ms = if clicked { 0 } else if wait == 0 { CHECK_MS } else if due > now { std.num.min(CHECK_MS, (due - now) / 1_000_000 + 1) } else { 0 }
-        let quiet = Win.wait(0, 0, ms.to_u32(), 0x4FF, 4) == 258
-        if quiet && Win.notify(1, note) == 0 { let _ = Win.notify(0, note) }
-        if !was_clicked(window, rest) && !clicked { continue }
-        let picked = choose(bar, window)
-        // Clicks on the icon while the menu was open only closed it.
-        let _ = was_clicked(window, rest)
-        let .Some(at) = picked else { continue }
-        match bar.rows[at].kind {
-            .Quit => break
-            .Link { url } => if is_url(url) {
-                let verb = wide("open")
-                let u = wide(url)
-                let _ = Win.open(0, verb.view_of(), u.view_of(), 0, 0, 1)
-            }
-            .Login => switch_login_win()
-            _ => {
-                let next = new_bar(.Some(hit_at(bar.rows, at)))
-                draw(mut next)?
-                if !next.running { break }
-            }
-        }
-        stale = true
+priv fn close_win(mut t: WinTray) needs { Win } {
+    let _ = Win.notify(2, Note { window: t.window })
+    if t.note.icon != 0 { let _ = Win.drop_icon(t.note.icon) }
+    let _ = Win.close(t.window)
+}
+
+priv fn show_win(mut t: WinTray, bar: Bar) needs { Win } {
+    let old = t.note.icon
+    t.note.icon = icon_of(bar)
+    t.note.tip = tip_of(bar)
+    keep_shown(mut t)
+    if old != 0 { let _ = Win.drop_icon(old) }
+}
+
+/// Shows the icon, or shows it again if Windows has dropped it.
+priv fn keep_shown(mut t: WinTray) needs { Win } {
+    if Win.notify(1, t.note) == 0 { let _ = Win.notify(0, t.note) }
+    t.checked = std.perf.now_ns()
+}
+
+/// The last click on the icon since the last look.
+priv fn last_click(t: WinTray) -> i64 needs { Win } {
+    let e = Event {}
+    while Win.peek(mut e, t.window, 0, 0, 1) != 0 { let _ = Win.dispatch(e) }
+    let last: i64 = 0
+    for i in 0..Win.send(t.window, COUNT_TICKS, 0, 0) - t.rest {
+        let what = Win.send(t.window, TICK, i.to_u64(), 0)
+        if what == LEFT_CLICK || what == RIGHT_CLICK { last = what }
     }
+    let _ = Win.send(t.window, CLEAR_TICKS, 0, 0)
+    last
+}
+
+priv fn clicks_win(mut t: WinTray, bar: Bar) -> Vec<Click> needs { Win } {
+    if t.checked > 0 && std.perf.now_ns() - t.checked > CHECK_NS { keep_shown(mut t) }
+    let click = last_click(t)
+    if click == 0 { return [] }
+    if click == LEFT_CLICK && bar.takes_clicks { return [.Icon] }
+    let picked = choose(bar, t.window)
+    // Clicks on the icon while the menu was open only closed it.
+    let _ = last_click(t)
+    if picked is .Some(at) { [.Row { at }] } else { [] }
+}
+
+priv fn open_url_win(url: str) needs { Win } {
+    let verb = wide("open")
+    let u = wide(url)
+    let _ = Win.open(0, verb.view_of(), u.view_of(), 0, 0, 1)
+}
+
+/// Beside the taskbar, next to the icon.
+priv fn spot_win(t: WinTray, w: f32, h: f32) -> Option<Spot> needs { Win } {
+    let icon = Box4 {}
+    let room = Box4 {}
+    if Win.icon_area(IconId { window: t.window }, mut icon) != 0 || Win.system(0x30, 0, mut room, 0) == 0 { return .None }
+    let scale = Win.dpi().to_f64() / 96.0
+    let left = room.left.to_f64() / scale
+    let top = room.top.to_f64() / scale
+    let x = (icon.left + icon.right).to_f64() / 2.0 / scale
+    let y = (icon.top + icon.bottom).to_f64() / 2.0 / scale
+    .Some(Spot {
+        x: centered(x, w.to_f64(), left, room.right.to_f64() / scale - left).to_f32()
+        y: centered(y, h.to_f64(), top, room.bottom.to_f64() / scale - top).to_f32()
+    })
+}
+
+/// Waits for something to happen, for up to `left` nanoseconds.
+priv fn sleep_win(t: WinTray, left: Option<u64>) needs { Win } {
+    // A click may have come in while drawing.
+    if Win.send(t.window, COUNT_TICKS, 0, 0) != t.rest { return }
+    let ms = std.num.min(CHECK_NS, left ?? CHECK_NS) / 1_000_000 + 1
+    let _ = Win.wait(0, 0, ms.to_u32(), 0x4FF, 4)
+    let e = Event {}
+    while Win.peek(mut e, 0, 0, 0, 1) != 0 { let _ = Win.dispatch(e) }
 }

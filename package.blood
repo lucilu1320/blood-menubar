@@ -1,13 +1,13 @@
 Package {
     name: "menubar"
-    version: "0.5.1"
+    version: "0.6.0"
     caps: []
     ffi: Ffi {
         symbols: [
-            "objc_autoreleasePoolPush", "objc_autoreleasePoolPop", "objc_release", "sel_registerName",
+            "objc_autoreleasePoolPush", "objc_autoreleasePoolPop", "objc_retain", "objc_release", "sel_registerName",
             "NSApplication", "sharedApplication", "setActivationPolicy:", "finishLaunching", "sendEvent:",
             "nextEventMatchingMask:untilDate:inMode:dequeue:", "NSDate", "distantFuture", "dateWithTimeIntervalSinceNow:",
-            "NSStatusBar", "systemStatusBar", "statusItemWithLength:", "button", "setMenu:", "setImagePosition:",
+            "NSStatusBar", "systemStatusBar", "statusItemWithLength:", "button", "setMenu:", "removeStatusItem:", "sendActionOn:", "performClick:", "NSClickGestureRecognizer", "setButtonMask:", "addGestureRecognizer:", "window", "screen", "visibleFrame", "setImagePosition:",
             "NSFont", "monospacedDigitSystemFontOfSize:weight:", "setFont:",
             "NSImage", "imageWithSystemSymbolName:accessibilityDescription:", "setImage:",
             "setLength:", "fittingSize", "frame", "setWantsLayer:", "layer", "CALayer", "addSublayer:", "setHidden:", "setFrame:",
@@ -21,11 +21,13 @@ Package {
             "NSMutableArray", "count", "objectAtIndex:", "removeAllObjects",
             "NSWorkspace", "sharedWorkspace", "openURL:", "NSURL", "URLWithString:",
             "NSBundle", "mainBundle", "bundleIdentifier",
+            "UNUserNotificationCenter", "currentNotificationCenter", "requestAuthorizationWithOptions:completionHandler:", "addNotificationRequest:withCompletionHandler:",
+            "UNMutableNotificationContent", "setBody:", "UNNotificationRequest", "requestWithIdentifier:content:trigger:",
             "SMAppService", "mainAppService", "status", "registerAndReturnError:", "unregisterAndReturnError:", "openSystemSettingsLoginItems",
             // Windows
             "SetProcessDpiAwarenessContext", "GetModuleHandleW", "GetModuleFileNameW", "InitCommonControlsEx", "CreateWindowExW", "DestroyWindow", "IsWindow",
             "SendMessageW", "PostMessageW", "MsgWaitForMultipleObjectsEx", "PeekMessageW", "DispatchMessageW", "SetForegroundWindow", "GetCursorPos",
-            "GetSystemMetrics", "Shell_NotifyIconW", "ShellExecuteW", "CreatePopupMenu", "AppendMenuW", "TrackPopupMenuEx", "DestroyMenu",
+            "GetSystemMetrics", "Shell_NotifyIconW", "Shell_NotifyIconGetRect", "SystemParametersInfoW", "GetDpiForSystem", "ShellExecuteW", "CreatePopupMenu", "AppendMenuW", "TrackPopupMenuEx", "DestroyMenu", "SetMenuItemInfoW", "GetSysColor", "CreateDIBSection", "SetDIBits",
             "GetDC", "ReleaseDC", "CreateCompatibleDC", "DeleteDC", "CreateCompatibleBitmap", "SelectObject", "DeleteObject", "CreateFontW", "GetTextFaceW",
             "SetTextColor", "SetBkColor", "DrawTextW", "GetDIBits", "CreateIcon", "DestroyIcon", "RegGetValueW", "RegSetKeyValueW", "RegDeleteKeyValueW",
             // Linux
@@ -33,7 +35,7 @@ Package {
             // Read back by mac_tests.blood.
             "numberOfItems", "itemAtIndex:", "title", "isEqualToString:", "state", "isEnabled", "isSeparatorItem", "isTemplate", "isHidden", "cornerRadius", "submenu", "performActionForItemAtIndex:",
         ]
-        macos: Link { frameworks: ["AppKit", "QuartzCore", "ServiceManagement"] }
+        macos: Link { frameworks: ["AppKit", "QuartzCore", "ServiceManagement", "UserNotifications"] }
         windows: Link { libs: ["user32", "gdi32", "shell32", "comctl32", "advapi32", "kernel32"] }
     }
 }

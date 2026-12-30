@@ -95,3 +95,11 @@ test "text for macOS drops NUL bytes, and an unknown symbol is no icon" {
         assert symbol("bolt") is .Some(_) && symbol("no.such.symbol") is .None && symbol("") is .None
     }
 }
+
+test "a window opens under the icon and stays on the screen" {
+    assert centered(500.0, 200.0, 0.0, 1000.0) == 400.0
+    assert centered(990.0, 200.0, 0.0, 1000.0) == 1000.0 - 200.0 - GAP
+    assert centered(5.0, 200.0, 0.0, 1000.0) == GAP && centered(-1500.0, 200.0, -1600.0, 1600.0) == -1600.0 + GAP
+    // One wider than the screen starts at its left.
+    assert centered(500.0, 2000.0, 0.0, 1000.0) == GAP
+}

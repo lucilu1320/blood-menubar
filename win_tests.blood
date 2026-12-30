@@ -30,3 +30,19 @@ test "text on a pill is white, or black where white would be hard to read" {
     assert tint(text.view_of(), 16, .Red, .Some(Color.Red), false)[middle] == 255
     assert tint(text.view_of(), 16, .Yellow, .Some(Color.Yellow), false)[middle] == 0
 }
+
+test "a row's letter is underlined, or added when the row doesn't have it" {
+    let bar = look { mut b =>
+        b.item("Refresh", key: "r")
+        b.item("Näin", key: "x")
+        b.item("R&D")
+        let _ = b.item("Tab\there", key: "h")
+    }
+    assert row_text(bar.rows[0]) == "&Refresh" && row_text(bar.rows[1]) == "Näin (&X)" && row_text(bar.rows[2]) == "R&&D" && row_text(bar.rows[3]) == "Tab &here"
+}
+
+test "a row's picture is faded by how see-through it is" {
+    let text: Vec<u8> = [255, 255, 255, 0, 0, 0, 0, 0, 128, 128, 128, 0]
+    // Windows writes a color with blue first: this is red 0xBF, green 0x3F and blue 0x7F.
+    assert stamp(text.view_of(), 0x7F3FBF) == [127, 63, 191, 255, 0, 0, 0, 0, 63, 31, 95, 128]
+}

@@ -132,3 +132,68 @@ test "a link needs a scheme, so a path to a program is not one" {
 test "a very long wait is still a wait" {
     assert wait_of(Options {}) == 0 && wait_of(Options { every: 60 }) == 60_000_000_000 && wait_of(Options { every: std.u64.MAX }) > 0
 }
+
+test "a click on the icon answers once, and leaves rows alone" {
+    let open = false
+    let bar = press_icon { mut b =>
+        if b.clicked() { open = !open }
+        if b.clicked() { open = !open }
+        if b.item("Row") { assert false }
+    }
+    assert open && bar.takes_clicks && !look({ mut b => b.quit("Quit") }).takes_clicks
+}
+
+test "drawings are the same only if everything that shows is" {
+    let base = look { mut b => b.icon("bolt"); b.title("1"); b.note("Note") }
+    assert base.looks_like(look({ mut b => b.icon("bolt"); b.title("1"); b.note("Note") }))
+    assert !base.looks_like(look({ mut b => b.icon("bolt"); b.title("2"); b.note("Note") }))
+    assert !base.looks_like(look({ mut b => b.icon("bolt", color: .Red); b.title("1"); b.note("Note") }))
+    assert !base.looks_like(look({ mut b => b.icon("bolt"); b.title("1"); b.note("Other") }))
+    assert !base.looks_like(look({ mut b => b.icon("bolt"); b.title("1"); b.note("Note"); b.pill(.Red) }))
+    assert !base.looks_like(look({ mut b => b.icon("bolt"); b.title("1"); b.note("Note"); let _ = b.clicked() }))
+}
+
+test "a letter is underlined at the start of a word if it can be" {
+    assert underlined("Quit", "q", "&") == .Some("&Quit") && underlined("Start Over", "o", "&") == .Some("Start &Over")
+    assert underlined("Drank a glass", "k", "&") == .Some("Dran&k a glass")
+    assert underlined("R&D notes", "n", "&") == .Some("R&&D &notes") && underlined("R&D", "d", "&") == .Some("R&&&D")
+    assert underlined("snake_case", "c", "_") == .Some("snake___case") && underlined("Näin 🩸 ok", "o", "&") == .Some("Näin 🩸 &ok")
+    assert underlined("Quit", "z", "&") is .None && underlined("Quit", "", "&") is .None && underlined("", "a", "&") is .None
+    assert underlined("Quit", "ä", "&") is .None
+}
+
+test "a panel closes when it loses the keyboard, and only then" {
+    let p = Panel {}
+    p.focus(false)
+    assert !p.open && p.left == 0
+    p.open = true
+    p.focus(false)
+    assert p.open
+    p.focus(true)
+    assert p.open
+    p.focus(false)
+    assert !p.open && p.left > 0
+}
+
+test "a notification shows once for as long as it applies" {
+    let shown: Vec<str> = []
+    let low = look { mut b => b.notify("Low", "2 GB left") }
+    assert new_notices(mut shown, low.notices) == low.notices
+    let lower = look { mut b => b.notify("Low", "1 GB left"); b.notify("Hot") }
+    let now = new_notices(mut shown, lower.notices)
+    assert now.len() == 1 && now[0].title == "Hot" && now[0].text == ""
+    assert new_notices(mut shown, lower.notices).is_empty()
+}
+
+test "the click that closes a panel by taking the keyboard doesn't open it again" {
+    let p = Panel {}
+    p.toggle()
+    assert p.open && !p.placed
+    p.focus(true)
+    p.focus(false)
+    p.toggle()
+    assert !p.open
+    p.left -= std.num.min(p.left - 1, SAME_CLICK_NS)
+    p.toggle()
+    assert p.open
+}

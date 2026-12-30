@@ -13,6 +13,7 @@ namespace menubar
 pub extern service Mac {
     priv fn pool_push() -> Obj = "objc_autoreleasePoolPush"
     priv fn pool_pop(pool: Obj) = "objc_autoreleasePoolPop"
+    priv fn retain(o: Obj) -> Obj = "objc_retain"
     priv fn release(o: Obj) = "objc_release"
     priv fn sel(name: std.ffi.CStr) -> Obj = "sel_registerName"
 
@@ -31,7 +32,16 @@ pub extern service Mac {
     @objc("systemStatusBar") priv fn system_bar(c: Obj) -> Obj
     @objc("statusItemWithLength:") priv fn status_item(bar: Obj, length: f64) -> Obj
     @objc("button") priv fn button(item: Obj) -> Obj
-    @objc("setMenu:") priv fn set_menu(item: Obj, menu: Obj)
+    @objc("setMenu:") priv fn set_menu(item: Obj, menu: Option<Obj>)
+    @objc("removeStatusItem:") priv fn remove_item(bar: Obj, item: Obj)
+    @objc("sendActionOn:") priv fn act_on(button: Obj, events: u64) -> i64
+    @objc("performClick:") priv fn click(button: Obj, sender: Option<Obj>)
+    @objc_class("NSClickGestureRecognizer") priv fn press_class() -> Obj
+    @objc("setButtonMask:") priv fn set_buttons(press: Obj, mask: u64)
+    @objc("addGestureRecognizer:") priv fn add_press(view: Obj, press: Obj)
+    @objc("window") priv fn window(view: Obj) -> Option<Obj>
+    @objc("screen") priv fn screen(window: Obj) -> Option<Obj>
+    @objc("visibleFrame") priv fn usable(screen: Obj) -> Rect
     @objc("setImagePosition:") priv fn set_image_position(button: Obj, position: u64)
     @objc_class("NSFont") priv fn font_class() -> Obj
     @objc("monospacedDigitSystemFontOfSize:weight:") priv fn digit_font(c: Obj, size: f64, weight: f64) -> Obj
@@ -105,6 +115,15 @@ pub extern service Mac {
     @objc_class("NSBundle") priv fn bundle_class() -> Obj
     @objc("mainBundle") priv fn main_bundle(c: Obj) -> Obj
     @objc("bundleIdentifier") priv fn bundle_id(b: Obj) -> Option<Obj>
+    @objc_class("UNUserNotificationCenter") priv fn notes_class() -> Obj
+    @objc("currentNotificationCenter") priv fn notes(c: Obj) -> Obj
+    // The last argument of these two would be called with the answer. Without one they work the same.
+    @objc("requestAuthorizationWithOptions:completionHandler:") priv fn ask_to_notify(notes: Obj, options: u64, answer: Option<Obj>)
+    @objc("addNotificationRequest:withCompletionHandler:") priv fn add_note(notes: Obj, request: Obj, answer: Option<Obj>)
+    @objc_class("UNMutableNotificationContent") priv fn note_class() -> Obj
+    @objc("setBody:") priv fn set_body(note: Obj, text: Obj)
+    @objc_class("UNNotificationRequest") priv fn request_class() -> Obj
+    @objc("requestWithIdentifier:content:trigger:") priv fn request(c: Obj, id: Obj, note: Obj, when: Option<Obj>) -> Obj
     @objc_class("SMAppService") priv fn service_class() -> Obj
     @objc("mainAppService") priv fn login_service(c: Obj) -> Obj
     @objc("status") priv fn login_status(s: Obj) -> i64
@@ -185,7 +204,7 @@ priv fn fill(menu: Obj, rows: Vec<Row>, at: u64, clicked: Obj) -> u64 needs { Ma
         Mac.set_image(item, symbol(row.look.icon))
         Mac.set_key(item, text(row.look.key))
         Mac.set_state(item, if row.look.ticked || login && login_status() == LOGIN_ON { 1 } else { 0 })
-        Mac.set_enabled(item, row.look.enabled && (!login || Mac.bundle_id(Mac.main_bundle(Mac.bundle_class())) is .Some(_)))
+        Mac.set_enabled(item, row.look.enabled && (!login || in_app()))
         // A click calls `[clicked addObject:item]`, so clicks queue up and nothing calls back into Blood.
         Mac.set_target(item, clicked)
         Mac.set_action(item, Mac.sel(c"addObject:"))
@@ -206,6 +225,22 @@ priv fn new_menu() -> Obj needs { Mac } {
     menu
 }
 
+/// Whether this program is in an `.app`, which starting at login and notifications need.
+priv fn in_app() -> bool needs { Mac } { Mac.bundle_id(Mac.main_bundle(Mac.bundle_class())) is .Some(_) }
+
+/// macOS asks for permission the first time, and until then keeps notifications in Notification Center.
+priv fn notify_mac(n: Notice) needs { Mac } {
+    if !in_app() { return }
+    let notes = Mac.notes(Mac.notes_class())
+    Mac.ask_to_notify(notes, 4, .None)
+    let note = Mac.new(Mac.note_class())
+    defer Mac.release(note)
+    Mac.set_title(note, text(n.title))
+    Mac.set_body(note, text(n.text))
+    // One with the same name takes the place of the last.
+    Mac.add_note(notes, Mac.request(Mac.request_class(), text(n.title), note, .None), .None)
+}
+
 priv fn login_status() -> i64 needs { Mac } { Mac.login_status(Mac.login_service(Mac.service_class())) }
 
 priv fn switch_login() needs { Mac } {
@@ -214,75 +249,110 @@ priv fn switch_login() needs { Mac } {
     if login_status() == LOGIN_NEEDS_APPROVAL { Mac.login_settings(Mac.service_class()) }
 }
 
+/// What a Mac's icon is made of.
+@derive(Copy)
+priv struct MacTray {
+    item: Obj = Obj { raw: 0 }
+    pill: Obj = Obj { raw: 0 }
+    menu: Obj = Obj { raw: 0 }
+    /// The rows that were clicked, and the clicks and right clicks on the icon itself.
+    rows: Obj = Obj { raw: 0 }
+    clicks: Obj = Obj { raw: 0 }
+    right_clicks: Obj = Obj { raw: 0 }
+}
+
 /// Shows `bar` in the menu bar.
-priv fn show(bar: Bar, item: Obj, pill: Obj, menu: Obj, clicked: Obj) needs { Mac } {
-    let button = Mac.button(item)
+priv fn show(bar: Bar, t: MacTray) needs { Mac } {
+    let button = Mac.button(t.item)
     let image = symbol(bar.icon).map { move i => colored(i, bar.color) }
     // With nothing to show the item would be invisible, so a mistyped icon shows its name.
     let title = if bar.title.is_empty() && image is .None { bar.icon } else { bar.title }
     Mac.set_image(button, image)
     Mac.set_image_position(button, if title.is_empty() { 1 } else { 7 })
     Mac.set_title(button, text(title))
-    Mac.set_length(item, if bar.pill is .None { FIT } else { Mac.fitting(button).w + PILL_MARGIN * 2.0 })
-    shape(pill, Mac.frame(button), bar.pill)
-    Mac.clear_menu(menu)
-    if !bar.rows.is_empty() { let _ = fill(menu, bar.rows, 0, clicked) }
+    Mac.set_length(t.item, if bar.pill is .None { FIT } else { Mac.fitting(button).w + PILL_MARGIN * 2.0 })
+    shape(t.pill, Mac.frame(button), bar.pill)
+    Mac.clear_menu(t.menu)
+    if !bar.rows.is_empty() { let _ = fill(t.menu, bar.rows, 0, t.rows) }
+    // With a menu of its own, the item opens it at any click and reports none.
+    Mac.set_menu(t.item, if bar.takes_clicks { .None } else { .Some(t.menu) })
 }
 
-priv fn run_mac(o: Options, draw: (mut Bar) -> () fails E) needs { Mac } fails E {
-    let outer = Mac.pool_push()
-    defer Mac.pool_pop(outer)
-    let clicked = Mac.new(Mac.array_class())
-    defer Mac.release(clicked)
-    let menu = new_menu()
-    defer Mac.release(menu)
+priv fn open_mac() -> MacTray needs { Mac } {
+    let pool = Mac.pool_push()
+    defer Mac.pool_pop(pool)
     let app = Mac.shared_app(Mac.app_class())
     let _ = Mac.set_policy(app, 1)
-    let item = Mac.status_item(Mac.system_bar(Mac.bar_class()), FIT)
+    let item = Mac.retain(Mac.status_item(Mac.system_bar(Mac.bar_class()), FIT))
+    let t = MacTray { item, pill: Mac.new(Mac.layer_class()), menu: new_menu(), rows: Mac.new(Mac.array_class()), clicks: Mac.new(Mac.array_class()), right_clicks: Mac.new(Mac.array_class()) }
     let button = Mac.button(item)
     // Digits of one width keep the item from jumping about as a number changes.
     Mac.set_font(button, Mac.digit_font(Mac.font_class(), 0.0, 0.0))
     Mac.set_wants_layer(button, true)
-    let pill = Mac.new(Mac.layer_class())
-    defer Mac.release(pill)
-    if Mac.layer(button) is .Some(l) { Mac.add_layer(l, pill) }
-    Mac.set_menu(item, menu)
-    Mac.launched(app)
+    if Mac.layer(button) is .Some(l) { Mac.add_layer(l, t.pill) }
+    // Answers as the mouse goes down, the way a menu does.
+    Mac.set_target(button, t.clicks)
+    Mac.set_action(button, Mac.sel(c"addObject:"))
+    let _ = Mac.act_on(button, 1 << 1)
+    let press = Mac.new(Mac.press_class())
+    defer Mac.release(press)
+    Mac.set_buttons(press, 2)
+    Mac.set_target(press, t.right_clicks)
+    Mac.set_action(press, Mac.sel(c"addObject:"))
+    Mac.add_press(button, press)
+    t
+}
 
-    let wait = wait_of(o)
-    let bar = new_bar(.None)
-    let due: u64 = 0
-    let stale = true
-    while bar.running {
-        let pool = Mac.pool_push()
-        defer Mac.pool_pop(pool)
-        if Mac.count(clicked) > 0 {
-            let at = Mac.tag(Mac.at(clicked, 0)).to_u64()
-            Mac.clear_array(clicked)
-            match bar.rows[at].kind {
-                .Quit => break
-                .Link { url } => { if is_url(url) && Mac.url(Mac.url_class(), text(url)) is .Some(u) { let _ = Mac.open_url(Mac.workspace(Mac.workspace_class()), u) } }
-                .Login => switch_login()
-                _ => {
-                    let next = new_bar(.Some(hit_at(bar.rows, at)))
-                    draw(mut next)?
-                    if !next.running { break }
-                }
-            }
-            stale = true
-        }
-        let now = std.perf.now_ns()
-        if stale || wait > 0 && now >= due {
-            let next = new_bar(.None)
-            draw(mut next)?
-            bar = move next
-            show(bar, item, pill, menu, clicked)
-            // Counted from the end of the drawing, so a slow one still leaves time for clicks.
-            due = std.perf.now_ns() + wait
-            stale = false
-            continue
-        }
-        let until = if wait == 0 { Mac.never(Mac.date_class()) } else { Mac.after(Mac.date_class(), (due - now).to_f64() / 1e9) }
-        if Mac.next_event(app, std.u64.MAX, until, text("kCFRunLoopDefaultMode"), true) is .Some(e) { Mac.send(app, e) }
+priv fn close_mac(t: MacTray) needs { Mac } {
+    Mac.remove_item(Mac.system_bar(Mac.bar_class()), t.item)
+    for o in [t.item, t.pill, t.menu, t.rows, t.clicks, t.right_clicks] { Mac.release(o) }
+}
+
+priv fn clicks_mac(t: MacTray, bar: Bar) -> Vec<Click> needs { Mac } {
+    let out: Vec<Click> = []
+    if Mac.count(t.right_clicks) > 0 && bar.takes_clicks && !bar.rows.is_empty() {
+        // Lent to the item for one click, so the menu opens in its usual place. This waits until it closes.
+        Mac.set_menu(t.item, .Some(t.menu))
+        Mac.click(Mac.button(t.item), .None)
+        Mac.set_menu(t.item, .None)
     }
+    Mac.clear_array(t.right_clicks)
+    if Mac.count(t.rows) > 0 { out.push(.Row { at: Mac.tag(Mac.at(t.rows, 0)).to_u64() }) }
+    if Mac.count(t.clicks) > 0 { out.push(.Icon) }
+    Mac.clear_array(t.rows)
+    Mac.clear_array(t.clicks)
+    out
+}
+
+priv fn open_url_mac(url: str) needs { Mac } {
+    if Mac.url(Mac.url_class(), text(url)) is .Some(u) { let _ = Mac.open_url(Mac.workspace(Mac.workspace_class()), u) }
+}
+
+/// The space between the menu bar and a window under it.
+priv const GAP: f64 = 6.0
+
+priv fn spot_mac(t: MacTray, w: f32, h: f32) -> Option<Spot> needs { Mac } {
+    let pool = Mac.pool_push()
+    defer Mac.pool_pop(pool)
+    let .Some(window) = Mac.window(Mac.button(t.item)) else { return .None }
+    let .Some(screen) = Mac.screen(window) else { return .None }
+    let at = Mac.frame(window)
+    let room = Mac.usable(screen)
+    .Some(Spot { x: centered(at.x + at.w / 2.0, w.to_f64(), room.x, room.w).to_f32(), y: (at.y - GAP - h.to_f64()).to_f32() })
+}
+
+/// Where something `size` wide starts to have `middle` at its middle, moved to stay inside `room`.
+priv fn centered(middle: f64, size: f64, start: f64, room: f64) -> f64 {
+    let most = start + room - size - GAP
+    let at = if middle - size / 2.0 > most { most } else { middle - size / 2.0 }
+    if at < start + GAP { start + GAP } else { at }
+}
+
+/// Waits for the next event for up to `left` nanoseconds and passes it on.
+priv fn sleep_mac(left: Option<u64>) needs { Mac } {
+    let pool = Mac.pool_push()
+    defer Mac.pool_pop(pool)
+    let until = if left is .Some(n) { Mac.after(Mac.date_class(), n.to_f64() / 1e9) } else { Mac.never(Mac.date_class()) }
+    let app = Mac.shared_app(Mac.app_class())
+    if Mac.next_event(app, std.u64.MAX, until, text("kCFRunLoopDefaultMode"), true) is .Some(e) { Mac.send(app, e) }
 }

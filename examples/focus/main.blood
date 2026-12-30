@@ -1,0 +1,163 @@
+/// A 25-minute focus timer. Click its icon and a window opens under it.
+namespace focus
+
+priv const LENGTH: u64 = 25 * 60
+priv const SECOND: u64 = 1_000_000_000
+priv const W: f32 = 240.0
+priv const H: f32 = 296.0
+
+@derive(Copy, Eq)
+pub enum Msg { Toggle, Reset, Tick, Tray, Close, Focus { on: bool } }
+
+@derive(Copy, Eq)
+pub struct State {
+    panel: menubar.Panel = menubar.Panel {}
+    /// Without a place for the icon, the window is all there is, so it stays open.
+    has_tray: bool = true
+    /// Seconds left, and when they run out while the timer is going.
+    left: u64 = LENGTH
+    end: Option<u64> = .None
+}
+
+/// Moves the timer on to `now`, in nanoseconds.
+fn State.tick(mut s: State, now: u64) {
+    let .Some(end) = s.end else { return }
+    s.left = if end > now { (end - now + SECOND - 1) / SECOND } else { 0 }
+    if s.left == 0 { s.end = .None }
+}
+
+fn State.toggle(mut s: State, now: u64) {
+    s.tick(now)
+    if s.end is .Some(_) { s.end = .None; return }
+    if s.left == 0 { s.left = LENGTH }
+    s.end = .Some(now + s.left * SECOND)
+}
+
+fn State.reset(mut s: State) { s.left = LENGTH; s.end = .None }
+
+fn State.action(s: State) -> str { if s.end is .Some(_) { "Pause" } else if s.left > 0 && s.left < LENGTH { "Resume" } else { "Start" } }
+
+fn clock(seconds: u64) -> str { "${seconds / 60}:${seconds / 10 % 6}${seconds % 10}" }
+
+/// The icon and its menu.
+fn draw(mut bar: menubar.Bar, mut s: State) {
+    if bar.clicked() { s.panel.toggle() }
+    bar.icon("timer", color: if s.left == 0 { .Red } else { .Auto })
+    if s.left < LENGTH { bar.title(clock(s.left)) }
+    if s.left == 0 { bar.notify("Time for a break", "You focused for ${LENGTH / 60} minutes.") }
+    // On GNOME a click on the icon opens the menu, so the window needs a row too.
+    if bar.item(if s.panel.open { "Close Window" } else { "Open Window" }, id: "window") { s.panel.toggle() }
+    bar.separator()
+    if bar.item(s.action(), id: "toggle") { s.toggle(std.perf.now_ns()) }
+    if bar.item("Start over", enabled: s.left < LENGTH) { s.reset() }
+    bar.separator()
+    bar.login("Start at Login")
+    bar.quit("Quit Focus")
+}
+
+/// The window.
+fn view(s: State, mut v: ui.View<Msg>) {
+    let page = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x1C1C1E, 1.0)) })
+    let time = v.style(ui.Style { color: .Some(ui.Color.from_rgb(0xF5F5F7, 1.0)), font: ui.Font.aligned(44.0, 0, .Center), text_trim: .Cap })
+    let main_button = v.style(ui.Style {
+        bg: .Some(ui.Color.from_rgb(0xF5F5F7, 1.0)), hover_bg: .Some(ui.Color.from_rgb(0xFFFFFF, 1.0)), pressed_bg: .Some(ui.Color.from_rgb(0xD1D1D6, 1.0))
+        color: .Some(ui.Color.from_rgb(0x1C1C1E, 1.0)), font: ui.Font.aligned(13.0, ui.FACE_MEDIUM, .Center), radius: 6.0
+    })
+    v.col("page", ui.Box { style: page, h: .Fill, pad: ui.Insets.all(20.0), gap: 20.0, align: .Center }) { mut v =>
+        v.stack("ring", ui.Box { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 200.0 }, align: .Center, justify: .Center }) { mut v =>
+            v.canvas_static("arc", ui.Size.new(200.0, 200.0)) { mut c =>
+                let middle = ui.canvas.Pt { x: 100.0, y: 100.0 }
+                c.arc(middle, 95.0, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 6.0, ink: ui.Color.from_rgb(0x343437, 1.0) })
+                let part = s.left.to_f32() / LENGTH.to_f32()
+                if part > 0.0 { c.arc(middle, 95.0, -1.5708, -1.5708 + 6.2832 * part, ui.canvas.StrokeStyle { width: 6.0, ink: ui.Color.from_rgb(0xE5484D, 1.0) }) }
+            }
+            v.col("middle", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => v.text("time", clock(s.left), time) }
+        }
+        v.row("buttons", ui.Box { gap: 8.0 }) { mut v =>
+            ui.kit.button(mut v, "reset", "Start over", ui.kit.ButtonStyle { disabled: s.left == LENGTH, fill: true }, .Dark, Msg.Reset)
+            v.button_box("toggle", s.action(), .Fill, .Fixed { pt: 32.0 }, main_button, Msg.Toggle)
+        }
+    }
+}
+
+pub fn main() {
+    provide { menubar.Host, ui.WindowHost } {
+        let tray = menubar.open()
+        defer tray.close()
+        let app = ui.app.Runner.open<ui.app.Main, Msg>()
+        defer app.close()
+        app.set_quit_policy(.Explicit)
+        let rounded = false
+        let s = State {}
+        while app.next(mut s,
+            { s, mut shell =>
+                let origin = s.panel.at.map({ move p => ui.app.Point.new(p.x, p.y) })
+                // A Mac gives the window the keyboard without bringing the whole app forward.
+                let focus = if std.os.target() is .MacOs { ui.PanelFocus.NonActivating } else { ui.PanelFocus.Activating }
+                shell.window_with(ui.app.MAIN, "Focus", ui.app.WindowSpec { kind: .FloatingPanel { size: ui.Size.new(W, H), origin, focus, visible: s.panel.open || !s.has_tray } })
+                shell.on_close(.Close)
+                shell.on_change({ i => Msg.Focus { on: i.focused } })
+                if s.end is .Some(_) { shell.every("tick", std.time.Duration { ns: 200_000_000 }, .Tick) }
+                if tray.fd() is .Some(fd) { shell.fd(fd, .Tray) }
+            },
+            { _, s, mut v => view(s, mut v) },
+            { mut s, move msg, mut _cmds =>
+                match msg {
+                    .Toggle => s.toggle(std.perf.now_ns())
+                    .Reset => s.reset()
+                    .Tick => s.tick(std.perf.now_ns())
+                    .Focus { on } => s.panel.focus(on)
+                    .Close => s.panel.open = false
+                    .Tray => {}
+                }
+            }
+        ) {
+            if !rounded { rounded = ui.WindowHost.set_glass(app.window_handle(ui.app.MAIN), [ui.GlassKnobs { corner_radius: 12.0, ..ui.GlassKnobs.off() }]) == 1 }
+            let before = s
+            if !tray.update({ mut bar => draw(mut bar, mut s) }) { break }
+            tray.place(mut s.panel, W, H)
+            s.has_tray = tray.is_shown()
+            if s != before { app.invalidate(ui.app.MAIN) }
+        }
+    }
+}
+
+test "the timer runs down, pauses, and starts again once it's done" {
+    let s = State {}
+    s.toggle(0)
+    assert s.action() == "Pause"
+    s.tick(90 * SECOND + 1)
+    assert clock(s.left) == "23:30"
+    s.toggle(100 * SECOND)
+    s.tick(5000 * SECOND)
+    assert clock(s.left) == "23:20" && s.action() == "Resume"
+    s.toggle(5000 * SECOND)
+    s.tick(9000 * SECOND)
+    assert s.left == 0 && s.end is .None && s.action() == "Start"
+    s.toggle(9000 * SECOND)
+    assert s.left == LENGTH
+    s.reset()
+    assert s.end is .None && clock(s.left) == "25:00"
+}
+
+test "it says once that time is up" {
+    let s = State { left: 0 }
+    let bar = menubar.look { mut b => draw(mut b, mut s) }
+    assert bar.title == "0:00" && bar.notices.len() == 1 && bar.takes_clicks
+    let fresh = State {}
+    assert menubar.look({ mut b => draw(mut b, mut fresh) }).notices.is_empty()
+}
+
+test "the menu starts the timer" {
+    let s = State {}
+    let _ = menubar.press("toggle") { mut b => draw(mut b, mut s) }
+    assert s.end is .Some(_)
+}
+
+test "a click on the icon opens the window, and another closes it" {
+    let s = State {}
+    let _ = menubar.press_icon { mut b => draw(mut b, mut s) }
+    assert s.panel.open
+    let _ = menubar.press_icon { mut b => draw(mut b, mut s) }
+    assert !s.panel.open
+}

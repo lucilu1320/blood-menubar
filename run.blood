@@ -10,16 +10,207 @@ pub struct Options { pub every: u64 = 0 }
 /// The time between drawings in nanoseconds, or `0` for none. More than 30 years counts as 30 years.
 priv fn wait_of(o: Options) -> u64 { std.num.min(o.every, 1_000_000_000) * 1_000_000_000 }
 
+/// A click on the icon, or on the row at `at`.
+@derive(Copy)
+priv enum Click { Icon, Row { at: u64 } }
+
+/// A place on the screen, in points.
+@derive(Copy, Eq, Show)
+pub struct Spot { pub x: f32, pub y: f32 }
+
+/// How long an unchanged icon and menu stay as they are before they're made again.
+priv const REFRESH_NS: u64 = 5_000_000_000
+
+/// How soon after a window closes a click on the icon counts as the click that closed it.
+priv const SAME_CLICK_NS: u64 = 300_000_000
+
+/// Whether a window that belongs to the icon is open, and where. Keep one with your app's state.
+@derive(Copy, Eq, Show)
+pub struct Panel {
+    pub open: bool = false
+    /// Where its corner goes to open at the icon, or `None` where the desktop decides.
+    pub at: Option<Spot> = .None
+    pub placed: bool = false
+    pub focused: bool = false
+    /// When it last closed because you clicked somewhere else.
+    pub left: u64 = 0
+}
+
+/// Opens or closes the window. Call it when `bar.clicked()` answers `true`.
+pub fn Panel.toggle(mut p: Panel) {
+    // This click may have just closed the window, by taking the keyboard from it.
+    if !p.open && p.left > 0 && std.perf.now_ns() - p.left < SAME_CLICK_NS { return }
+    p.open = !p.open
+    p.placed = false
+}
+
+/// Closes the window when you click somewhere else. Call it when the window gets or loses the keyboard.
+pub fn Panel.focus(mut p: Panel, focused: bool) {
+    if p.open && p.focused && !focused { p.open = false; p.left = std.perf.now_ns() }
+    p.focused = focused
+}
+
+/// An icon in the menu bar or tray, for programs with a loop of their own, such as a `ui` app. Others
+/// only need `run`.
+pub struct Tray {
+    priv bar: Bar
+    priv stale: bool = true
+    /// When it was last drawn, and last shown.
+    priv drawn: u64 = 0
+    priv shown: u64 = 0
+    /// The titles of the notifications that have been shown and still apply.
+    priv noticed: Vec<str> = []
+    priv mac: MacTray = MacTray {}
+    priv win: WinTray = WinTray {}
+    priv linux: Desktop = Desktop {}
+}
+
+/// Makes the icon, which appears at the first `update`. Call this before opening any windows, and on
+/// the main thread.
+pub fn open() -> Tray needs { Mac, Win, Linux } {
+    let t = Tray { bar: new_bar(.None) }
+    match std.os.target() {
+        .MacOs => t.mac = open_mac()
+        .Windows => t.win = open_win()
+        .Linux => t.linux = open_linux()
+        _ => assert false
+    }
+    t
+}
+
+/// Takes the icon away.
+pub fn Tray.close(mut t: Tray) needs { Mac, Win, Linux } {
+    match std.os.target() {
+        .MacOs => close_mac(t.mac)
+        .Windows => close_win(mut t.win)
+        _ => close_linux(mut t.linux)
+    }
+}
+
+/// Handles clicks and shows what `draw` describes. Call it each time your loop goes round. `draw` runs
+/// once for each click and once more to show the result, so keep it quick. Answers `false` once a
+/// `quit` row is clicked, `draw` calls `stop`, or Windows asks the program to end.
+pub fn Tray.update(mut t: Tray, draw: (mut Bar) -> () fails E) -> bool needs { Mac, Win, Linux } fails E { t.step(true, draw)? }
+
+/// Something to wait on along with your own events, on systems where clicks arrive that way. With `ui`,
+/// give it to `Shell.fd`.
+pub fn Tray.fd(t: Tray) -> Option<i32> { if t.linux.fd >= 0 { .Some(t.linux.fd) } else { .None } }
+
+/// Whether there is somewhere to show the icon. Some Linux desktops have no tray, and say so only after
+/// the first `update`, so ask each time round and show your window while the answer is `false`.
+pub fn Tray.is_shown(t: Tray) -> bool { t.is_connected() && !t.linux.refused }
+
+/// Works out where `p`, a window of `w` by `h` points, goes, if it has just opened. Call it after
+/// `update`.
+pub fn Tray.place(t: Tray, mut p: Panel, w: f32, h: f32) needs { Mac, Win } {
+    if !p.open || p.placed { return }
+    p.placed = true
+    p.at = match std.os.target() {
+        .MacOs => spot_mac(t.mac, w, h)
+        .Windows => spot_win(t.win, w, h)
+        _ => spot_linux(t.linux, w, h)
+    }
+}
+
+/// Handles the clicks since last time, then draws if something was clicked or `now` is set.
+priv fn Tray.step(mut t: Tray, now: bool, draw: (mut Bar) -> () fails E) -> bool needs { Mac, Win, Linux } fails E {
+    let pool: Option<Obj> = if std.os.target() is .MacOs { .Some(Mac.pool_push()) } else { .None }
+    defer { if pool is .Some(p) { Mac.pool_pop(p) } }
+    let clicks = match std.os.target() {
+        .MacOs => clicks_mac(t.mac, t.bar)
+        .Windows => clicks_win(mut t.win, t.bar)
+        _ => clicks_linux(mut t.linux, t.bar)
+    }
+    // Windows closes the hidden window to ask the program to end.
+    if std.os.target() is .Windows && Win.alive(t.win.window) == 0 { return false }
+    for c in clicks {
+        t.stale = true
+        let next = match c {
+            .Icon => { let b = new_bar(.None); b.on_icon = true; b }
+            .Row { at } => {
+                if at >= t.bar.rows.len() || !t.bar.rows[at].look.enabled { continue }
+                match t.bar.rows[at].kind {
+                    .Quit => return false
+                    .Link { url } => { if is_url(url) { t.open_url(url) }; continue }
+                    .Login => {
+                        match std.os.target() { .MacOs => switch_login(), .Windows => switch_login_win(), _ => switch_login_linux() }
+                        continue
+                    }
+                    .Item => new_bar(.Some(hit_at(t.bar.rows, at)))
+                    _ => continue
+                }
+            }
+        }
+        draw(mut next)?
+        t.notify(next)
+        if !next.running { return false }
+    }
+    if !now && !t.stale { return true }
+    let next = new_bar(.None)
+    draw(mut next)?
+    let changed = !t.bar.looks_like(next)
+    t.bar = move next
+    // A Mac's login tick and Windows' light or dark taskbar can change with nothing drawn differently.
+    let old = !(std.os.target() is .Linux) && std.perf.now_ns() - t.shown > REFRESH_NS
+    if t.stale || changed || old {
+        t.shown = std.perf.now_ns()
+        match std.os.target() {
+            .MacOs => show(t.bar, t.mac)
+            .Windows => show_win(mut t.win, t.bar)
+            _ => show_linux(mut t.linux, t.bar)
+        }
+    }
+    t.stale = false
+    // After the icon, because Windows shows them beside it.
+    t.notify(t.bar)
+    t.noticed = t.bar.notices.map { n => n.title.clone() }
+    t.drawn = std.perf.now_ns()
+    t.bar.running
+}
+
+/// Shows the notifications in `bar` that weren't there before.
+fn Tray.notify(mut t: Tray, bar: Bar) needs { Mac, Win, Linux } {
+    for n in new_notices(mut t.noticed, bar.notices) {
+        match std.os.target() {
+            .MacOs => notify_mac(n)
+            .Windows => notify_win(t.win, n)
+            _ => notify_linux(mut t.linux, n, bar.icon)
+        }
+    }
+}
+
+priv fn Tray.open_url(mut t: Tray, url: str) needs { Mac, Win, Linux } {
+    match std.os.target() {
+        .MacOs => open_url_mac(url)
+        .Windows => open_url_win(url)
+        _ => open_link(mut t.linux, url)
+    }
+}
+
 /// Puts an item in the menu bar on a Mac, or in the tray on Windows and Linux, and runs until a `quit` row is clicked or `draw` calls `stop`.
 ///
 /// `draw` describes the item and its menu. It runs at the start, after each click and, with
 /// `every: 60`, each minute. Do work only inside `if bar.item(..)`, because `draw` can run at any
 /// time. Call this from `main`, on the main thread.
 pub fn run(o: Options = Options {}, draw: (mut Bar) -> () fails E) needs { Mac, Win, Linux } fails E {
-    match std.os.target() {
-        .MacOs => run_mac(o, draw)?
-        .Windows => run_win(o, draw)?
-        .Linux => run_linux(o, draw)?
-        _ => assert false
+    let t = open()
+    defer t.close()
+    if std.os.target() is .MacOs { Mac.launched(Mac.shared_app(Mac.app_class())) }
+    let wait = wait_of(o)
+    while t.is_connected() {
+        if !t.step(wait > 0 && std.perf.now_ns() >= t.drawn + wait, draw)? { return }
+        // The desktop session may just have ended, and then there is nothing to wait for.
+        if !t.is_connected() { return }
+        // Counted from the end of the drawing, so a slow one still leaves time for clicks.
+        let now = std.perf.now_ns()
+        let left: Option<u64> = if wait == 0 { .None } else { .Some(if t.drawn + wait > now { t.drawn + wait - now } else { 0 }) }
+        match std.os.target() {
+            .MacOs => sleep_mac(left)
+            .Windows => sleep_win(t.win, left)
+            _ => sleep_linux(t.linux, left)
+        }
     }
 }
+
+/// Whether there is a desktop to talk to. Only Linux can be without one.
+priv fn Tray.is_connected(t: Tray) -> bool { !(std.os.target() is .Linux) || t.linux.fd >= 0 }

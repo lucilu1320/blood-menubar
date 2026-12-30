@@ -29,6 +29,12 @@ jobs:
         run: |
           ICON=examples/freespace/icon.png sh app.sh freespace.main "Free Space" org.example.freespace
           codesign --verify --strict "Free Space.app"
+      - name: Check the Focus example
+        run: |
+          mkdir ../all && cp -R . ../all/menubar && cp -R examples/focus ../all/focus && rm ../all/menubar/workspace.blood && cd ../all
+          sed 's/source: .Git {[^}]*}, //' menubar/examples/focus/package.blood > focus/package.blood
+          echo 'Workspace { members: ["menubar", "focus"] }' > workspace.blood
+          blood pkg lock && blood check && blood test focus && blood build focus.main -o focus.out
   windows:
     runs-on: windows-latest
     timeout-minutes: 15
@@ -51,6 +57,13 @@ jobs:
           Start-Sleep 5
           if ($p.HasExited) { throw "it stopped with code $($p.ExitCode)" }
           $p.Kill()
+      - name: Check the Focus example
+        shell: bash
+        run: |
+          mkdir ../all && cp -R . ../all/menubar && cp -R examples/focus ../all/focus && rm ../all/menubar/workspace.blood && cd ../all
+          sed 's/source: .Git {[^}]*}, //' menubar/examples/focus/package.blood > focus/package.blood
+          echo 'Workspace { members: ["menubar", "focus"] }' > workspace.blood
+          blood pkg lock && blood check && blood test focus && blood build focus.main -o focus.exe
   linux:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -67,3 +80,9 @@ jobs:
       - run: blood build freespace.main -o freespace
       - name: Run the example app
         run: timeout 5 dbus-run-session ./freespace || [ $? = 124 ]
+      - name: Check the Focus example
+        run: |
+          mkdir ../all && cp -R . ../all/menubar && cp -R examples/focus ../all/focus && rm ../all/menubar/workspace.blood && cd ../all
+          sed 's/source: .Git {[^}]*}, //' menubar/examples/focus/package.blood > focus/package.blood
+          echo 'Workspace { members: ["menubar", "focus"] }' > workspace.blood
+          blood pkg lock && blood check && blood test focus

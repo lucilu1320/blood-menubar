@@ -12,7 +12,8 @@ pub enum Color { Auto, Red, Orange, Yellow, Green, Blue, Purple }
 @derive(Copy)
 pub struct IconLook { pub color: Color = .Auto }
 
-/// How a row looks. `icon` is an SF Symbol name, and `key` a letter pressed with Command.
+/// How a row looks. `icon` is an SF Symbol name. `key` is a letter to press while the menu is open, with
+/// Command on a Mac. On Linux it only works if the letter is in the row's text.
 /// A click finds its row by `id`, or by its text without one, so give rows with changing text an `id`.
 @derive(Eq, Show)
 pub struct Look {
@@ -33,6 +34,9 @@ pub struct Row {
     pub look: Look
 }
 
+@derive(Eq, Show)
+pub struct Notice { pub title: str, pub text: str }
+
 /// The row that was clicked: the one called `path`, after `skip` others with that name.
 priv struct Hit { path: str, skip: u64 }
 
@@ -50,12 +54,21 @@ pub struct Bar {
     pub pill: Option<Color>
     pub rows: Vec<Row>
     pub running: bool
+    pub notices: Vec<Notice> = []
+    /// Whether the app asked for clicks on the icon itself, with `clicked`.
+    pub takes_clicks: bool = false
     priv above: Vec<str>
     priv hit: Option<Hit>
+    priv on_icon: bool = false
 }
 
 priv fn new_bar(move hit: Option<Hit>) -> Bar {
     Bar { title: "", icon: "", color: .Auto, pill: .None, rows: [], running: true, above: [], hit: move hit }
+}
+
+/// Whether `a` and `b` show the same thing.
+fn Bar.looks_like(a: Bar, b: Bar) -> bool {
+    a.title == b.title && a.icon == b.icon && a.color == b.color && a.pill == b.pill && a.takes_clicks == b.takes_clicks && a.rows == b.rows
 }
 
 /// Adds a row and says whether it was clicked.
@@ -83,6 +96,42 @@ pub fn Bar.icon(mut b: Bar, symbol: str, look: IconLook = IconLook {}) {
 
 /// Puts the icon and title in a pill, for the moments that need to be noticed.
 pub fn Bar.pill(mut b: Bar, color: Color) { b.pill = .Some(color) }
+
+/// Shows a notification when it's first drawn, and not again until a drawing without it. So it can go
+/// inside a plain `if`, such as `if free < 5 { bar.notify("Disk nearly full", "$free GB left") }`. It's
+/// known by its title, so the text can change. A Mac only shows them for a program in an `.app`.
+pub fn Bar.notify(mut b: Bar, title: str, text: str = "") { b.notices.push(Notice { title: title.clone(), text: text.clone() }) }
+
+/// The notices in `now` that aren't among the titles in `shown`, which they're added to.
+priv fn new_notices(mut shown: Vec<str>, now: Vec<Notice>) -> Vec<Notice> {
+    let out: Vec<Notice> = []
+    for n in now { if !shown.contains(n.title) { shown.push(n.title.clone()); out.push(n.clone()) } }
+    out
+}
+
+/// `text` with `mark` before the letter `key`, which menus underline and pick the row by. The start of
+/// a word is best. Any `mark` already in `text` is doubled, so it shows as itself.
+priv fn underlined(text: str, key: str, mark: str) -> Option<str> {
+    if key.len() != 1 { return .None }
+    // Only A to Z change, so places in `t` are places in `text`.
+    let t = std.text.ascii_lower_str(text)
+    let k = std.text.ascii_lower_str(key)
+    let at: u64 = 0
+    if !t.starts_with(k) {
+        at = if (try t.find(" $k")) is .Ok(i) { i + 1 } else if (try t.find(k)) is .Ok(i) { i } else { return .None }
+    }
+    let double = "$mark$mark"
+    let before = text[..at].clone().replace(mark, double)
+    let after = text[at..].clone().replace(mark, double)
+    .Some("$before$mark$after")
+}
+
+/// Answers `true` once for each click on the icon itself, to open a window with. The menu then opens
+/// with a right click.
+pub fn Bar.clicked(mut b: Bar) -> bool {
+    b.takes_clicks = true
+    std.mem.replace(mut b.on_icon, false)
+}
 
 /// A row to click. Answers `true` once for each click.
 pub fn Bar.item(mut b: Bar, text: str, look: Look = Look {}) -> bool { b.add(.Item, text, look) }
@@ -139,6 +188,16 @@ pub fn press(path: str, draw: (mut Bar) -> () fails E) -> Bar fails E {
     let b = new_bar(.Some(Hit { path: path.clone(), skip: 0 }))
     draw(mut b)?
     assert b.hit is .None
+    if b.running { look(draw)? } else { b }
+}
+
+/// What `draw` shows after a click on the icon, for tests. Traps if `draw` doesn't ask for those with
+/// `clicked`.
+pub fn press_icon(draw: (mut Bar) -> () fails E) -> Bar fails E {
+    let b = new_bar(.None)
+    b.on_icon = true
+    draw(mut b)?
+    assert b.takes_clicks
     if b.running { look(draw)? } else { b }
 }
 

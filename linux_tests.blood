@@ -11,6 +11,17 @@ test "a row keeps its number when the menu around it changes" {
     assert row_of(seen, two.rows, 0) is .None && row_of(seen, two.rows, 99) is .None
 }
 
+test "a row's letter is underlined, unless the row has underscores" {
+    let bar = look { mut b => b.item("Refresh", key: "r"); b.item("snake_case", key: "c"); let _ = b.item("Näin", key: "x") }
+    assert label(bar.rows[0]) == "_Refresh" && label(bar.rows[1]) == "snake__case" && label(bar.rows[2]) == "Näin"
+}
+
+test "a window opens beside the click, on the side with room" {
+    assert spot_linux(Desktop { at: .Some(Spot { x: 900.0, y: 17.0 }) }, 240.0, 300.0) == .Some(Spot { x: 680.0, y: 37.0 })
+    assert spot_linux(Desktop { at: .Some(Spot { x: 900.0, y: 580.0 }) }, 240.0, 300.0) == .Some(Spot { x: 680.0, y: 260.0 })
+    assert spot_linux(Desktop { at: .Some(Spot { x: 20.0, y: 17.0 }) }, 240.0, 300.0) == .Some(Spot { x: 20.0, y: 37.0 }) && spot_linux(Desktop {}, 1.0, 1.0) is .None
+}
+
 test "equal rows have numbers of their own" {
     let seen = Numbers {}
     let bar = look { mut b => for _ in 0..2u64 { b.item("Same") } }
