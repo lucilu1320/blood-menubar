@@ -1,5 +1,7 @@
 # blood-menubar
 
+[![BloodPkg](https://bloodpkg.org/badge/lucilu1320/blood-menubar.svg)](https://bloodpkg.org/pkg/lucilu1320/blood-menubar/)
+
 A package for making menu bar apps in [Blood](https://github.com/anomalyco/blood). You write what your app shows, and it does the rest.
 
 The same code works on **Mac**, **Windows** and **Linux**. Mac is the most tested. Windows and Linux are new, so tell me how they go.
