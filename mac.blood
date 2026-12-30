@@ -210,7 +210,8 @@ pub fn run(o: Options = Options {}, draw: (mut Bar) -> () fails E) needs { Mac }
             draw(mut next)?
             bar = move next
             show(bar, button, menu, clicked)
-            due = now + wait
+            // Counted from the end of the drawing, so a slow one still leaves time for clicks.
+            due = std.perf.now_ns() + wait
             stale = false
             continue
         }

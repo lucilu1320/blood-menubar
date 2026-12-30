@@ -47,13 +47,13 @@ blood pkg add github:lucilu1320/blood-menubar@v0.1.0 --name menubar --allow-ffi
 | `bar.quit("Quit")` | A row that ends the app, with ⌘Q |
 | `bar.stop()` | Ends the app from your code |
 
-A row takes `ticked: true`, `enabled: false`, `icon: "bolt"` and `key: "r"` (for ⌘R).
+`item`, `menu` and `link` also take `ticked: true`, `enabled: false`, `icon: "bolt"` and `key: "r"` (for ⌘R).
 
 ## Good to know
 
 - **Updating on a timer:** `menubar.run(every: 60) { .. }` draws again each minute.
 - **Your code runs often.** It draws at the start, after each click and on the timer, so keep actions inside `if bar.item(..)`.
-- **Rows with changing text:** give them a name that stays the same, such as `bar.item("Pause ($left left)", id: "pause")`. Otherwise a click can be missed when the text changes while the menu is open.
+- **Rows and menus with changing text need an `id`**, such as `bar.item("Pause ($left left)", id: "pause")`. A click finds its row by that name. Without one it uses the text, and is missed if the text has changed since the menu was drawn.
 - **An open menu doesn't change.** It updates once it closes.
 - **Slow work freezes the menu**, because it runs on the main thread.
 - **It can't share an app with Blood's `ui` windows yet.** Both need to run the main loop.

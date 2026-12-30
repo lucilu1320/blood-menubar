@@ -80,3 +80,34 @@ test "a failure while drawing reaches the caller" {
     let failed = try { let _ = look { _ => fail std.NotFound {} }?; false } catch { std.NotFound {} => true }
     assert failed
 }
+
+test "a click goes to the row that was clicked when an equal row is off" {
+    let shown = look { mut b => b.item("Delete", enabled: false); let _ = b.item("Delete") }
+    let second = new_bar(.Some(hit_at(shown.rows, 1)))
+    assert !second.item("Delete", enabled: false)
+    assert second.item("Delete")
+    // The first was clicked and has gone off since: the second must not answer for it.
+    let first = new_bar(.Some(Hit { path: "Delete", skip: 0 }))
+    assert !first.item("Delete", enabled: false)
+    assert !first.item("Delete")
+}
+
+test "a menu with an id keeps its rows when its text changes" {
+    let shown = look { mut b => b.menu("Queue (3)", id: "queue") { mut b => let _ = b.item("Clear") } }
+    let bar = new_bar(.Some(hit_at(shown.rows, 1)))
+    let cleared = false
+    bar.menu("Queue (2)", id: "queue") { mut b => cleared = b.item("Clear") }
+    assert cleared
+}
+
+test "rows after a menu that failed are not inside it" {
+    let bar = look { mut b =>
+        b.menu("Files") { _ => fail std.NotFound {} } catch { std.NotFound {} => b.note("Can't read the folder") }
+        b.quit("Quit")
+    }
+    assert bar.rows[1].depth == 0 && bar.rows[2].path == "Quit"
+}
+
+test "pressing Quit stops the bar" {
+    assert !press("Quit", { mut b => b.quit("Quit") }).running
+}

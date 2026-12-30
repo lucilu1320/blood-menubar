@@ -6,7 +6,7 @@ namespace menubar
 pub enum Kind { Item, Note, Separator, Menu, Link { url: str }, Login, Quit }
 
 /// How a row looks. `icon` is an SF Symbol name, and `key` a letter pressed with Command.
-/// Give a row an `id` if its text changes while the menu can be open.
+/// A click finds its row by `id`, or by its text without one, so give rows with changing text an `id`.
 @derive(Eq, Show)
 pub struct Look {
     pub ticked: bool = false
@@ -54,9 +54,9 @@ priv fn Bar.add(mut b: Bar, kind: Kind, text: str, look: Look) -> bool {
     let name = if look.id.is_empty() { text } else { look.id }
     let path = if b.above.is_empty() { name.clone() } else { "${std.text.join(b.above, " > ")} > $name" }
     let clicked = false
-    if look.enabled && b.hit is .Some(h) && h.path == path {
-        clicked = h.skip == 0
-        b.hit = if clicked { .None } else { .Some(Hit { path: path.clone(), skip: h.skip - 1 }) }
+    if b.hit is .Some(h) && h.path == path {
+        clicked = h.skip == 0 && look.enabled
+        b.hit = if h.skip == 0 { .None } else { .Some(Hit { path: path.clone(), skip: h.skip - 1 }) }
     }
     b.rows.push(Row { kind: kind.clone(), text: text.clone(), depth: b.above.len(), path, look: look.clone() })
     clicked
@@ -77,22 +77,23 @@ pub fn Bar.note(mut b: Bar, text: str) { let _ = b.add(.Note, text, Look {}) }
 pub fn Bar.separator(mut b: Bar) { let _ = b.add(.Separator, "", Look {}) }
 
 /// A row that opens a menu of its own.
-pub fn Bar.menu(mut b: Bar, text: str, draw: (mut Bar) -> () fails E) fails E {
-    let _ = b.add(.Menu, text, Look {})
-    b.above.push(text.clone())
+pub fn Bar.menu(mut b: Bar, text: str, look: Look = Look {}, draw: (mut Bar) -> () fails E) fails E {
+    let _ = b.add(.Menu, text, look)
+    let depth = b.above.len()
+    b.above.push(if look.id.is_empty() { text.clone() } else { look.id.clone() })
+    defer b.above.truncate(depth)
     draw(mut b)?
-    b.above.truncate(b.above.len() - 1)
 }
 
-/// A row that opens a web page, file or settings pane.
-pub fn Bar.link(mut b: Bar, text: str, url: str) { let _ = b.add(.Link { url: url.clone() }, text, Look {}) }
+/// A row that opens a URL, such as a web page or settings pane.
+pub fn Bar.link(mut b: Bar, text: str, url: str, look: Look = Look {}) { let _ = b.add(.Link { url: url.clone() }, text, look) }
 
 /// A row that turns "start at login" on and off. It needs the program to be in an `.app`, and is
 /// off otherwise.
 pub fn Bar.login(mut b: Bar, text: str) { let _ = b.add(.Login, text, Look {}) }
 
 /// A row that ends `run`, with Command-Q.
-pub fn Bar.quit(mut b: Bar, text: str) { let _ = b.add(.Quit, text, Look { key: "q" }) }
+pub fn Bar.quit(mut b: Bar, text: str) { if b.add(.Quit, text, Look { key: "q" }) { b.stop() } }
 
 /// Ends `run` after this drawing.
 pub fn Bar.stop(mut b: Bar) { b.running = false }

@@ -19,7 +19,8 @@ set_key CFBundlePackageType string APPL
 set_key CFBundleShortVersionString string "${4:-1.0.0}"
 set_key LSMinimumSystemVersion string 15.0
 set_key LSUIElement bool true # no Dock icon
-codesign --force --sign "${SIGN_AS:--}" "$app"
+# Apple only notarizes apps with the hardened runtime and a secure timestamp.
+codesign --force ${SIGN_AS:+--options runtime --timestamp} --sign "${SIGN_AS:--}" "$app"
 rm -rf "$2.app"
 mv "$app" "$2.app"
 echo "built $2.app"
