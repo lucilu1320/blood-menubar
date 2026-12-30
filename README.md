@@ -2,6 +2,8 @@
 
 A package for making Mac menu bar apps in [Blood](https://github.com/anomalyco/blood). You write what your app shows, and it does the rest.
 
+**Mac only for now.** Windows support is being worked on, and Linux comes after it.
+
 <img src="docs/free-space.png" width="312" alt="The Free Space example: a drive icon and 240 GB in the menu bar, with its menu open below">
 
 *This is [Free Space](examples/freespace/main.blood), an example app made with the package. It shows how much disk space is left.*
