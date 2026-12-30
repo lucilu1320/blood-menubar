@@ -27,20 +27,44 @@ That is the whole app. You describe what the menu bar shows, and a clicked row a
 
 It's written only in Blood, with no Objective-C files, no `std.Unsafe` and no other packages.
 
-## Try it
+## Get started
+
+You need a Mac with Apple silicon and macOS 15 or later.
+
+### With a coding agent
+
+Paste this into Claude Code, Codex, Cursor or another coding agent, and change the last line to what you want:
+
+```text
+Set up Blood from https://github.com/anomalyco/blood and read its skill.
+Then read the README of https://github.com/lucilu1320/blood-menubar and use that package
+to make a Mac menu bar app, with tests, and build it with its app.sh.
+The app should show how many glasses of water I drank today.
+```
+
+### By hand
+
+**1. Install Blood**, a new programming language that makes small, fast programs. Skip this if `blood --version` says 0.0.28 or later. It needs Apple's command line tools: if you don't have them, run `xcode-select --install` first.
+
+```sh
+curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh
+echo 'export PATH="$HOME/.blood/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
+```
+
+**2. Make a project and add this package.** `--allow-ffi` lets it call macOS.
 
 ```sh
 blood new water && cd water
 blood pkg add github:lucilu1320/blood-menubar@v0.3.0 --name menubar --allow-ffi
 ```
 
-Replace `main.blood` with the example above, then run it:
+**3. Replace `main.blood`** with the example above, then run it:
 
 ```sh
 blood run
 ```
 
-`--allow-ffi` lets the package call macOS. You need macOS 15 or later on Apple silicon, and Blood 0.0.28 or later.
+A drop appears in your menu bar. Change the code and run it again to see the difference. The [Blood guide](https://github.com/anomalyco/blood/tree/dev/docs/guide) explains the language.
 
 ## What you can show
 
