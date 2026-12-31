@@ -103,3 +103,36 @@ test "a window opens under the icon and stays on the screen" {
     // One wider than the screen starts at its left.
     assert centered(500.0, 2000.0, 0.0, 1000.0) == GAP
 }
+
+test "a Mac takes a shortcut once, and each letter has a key" {
+    if !(std.os.target() is .MacOs) { return }
+    provide { Mac } {
+        let pool = Mac.pool_push()
+        defer Mac.pool_pop(pool)
+        let c = chord("cmd+ctrl+alt+shift+f11") ?? Chord {}
+        let held = hold_mac(c)
+        assert held != 0 && hold_mac(c) == 0
+        assert Mac.drop_keys(held) == 0
+        let again = hold_mac(c)
+        assert again != 0 && Mac.drop_keys(again) == 0
+        let seen: Vec<u32> = []
+        for k in KEYS { let key = mac_key(k.0); assert !seen.contains(key); seen.push(key) }
+    }
+}
+
+test "a press is heard once, even when only letting go shows" {
+    let last = Heard {}
+    let down: Vec<u64> = []
+    let press = Heard { keys: 7, kind: PRESSED, time: 1.0 }
+    assert heard(mut last, mut down, press) == .Some(7u64) && heard(mut last, mut down, press) is .None
+    assert heard(mut last, mut down, Heard { keys: 7, kind: LET_GO, time: 1.1 }) is .None
+    // Its press was hidden by another event.
+    assert heard(mut last, mut down, Heard { keys: 7, kind: LET_GO, time: 2.0 }) == .Some(7u64)
+    assert heard(mut last, mut down, Heard { keys: 9, kind: PRESSED, time: 2.1 }) == .Some(9u64) && heard(mut last, mut down, Heard { keys: 7, kind: LET_GO, time: 2.2 }) == .Some(7u64)
+    // Two held at once count once each, in whichever order they're let go.
+    for (keys, kind, want) in [(1u64, PRESSED, true), (2, PRESSED, true), (1, LET_GO, false), (2, LET_GO, false)] {
+        assert (heard(mut last, mut down, Heard { keys, kind, time: 2.5 }) is .Some(_)) == want
+    }
+    // Other news of the system, such as a media key.
+    assert heard(mut last, mut down, Heard { keys: 7, kind: 8, time: 3.0 }) is .None
+}

@@ -88,3 +88,33 @@ test "icons use the desktop's names, and names of its own are passed on" {
     assert theme_icon("folder", Desk { kde: true }) == "folder-symbolic"
     assert theme_icon("folder-music-symbolic", Desk {}) == "folder-music-symbolic"
 }
+
+test "a program's name for the desktop has a dot, and only letters it takes" {
+    assert app_id("water") == "blood.water" && app_id("my app.sh") == "blood.my_app_sh" && app_id("7up") == "blood._7up" && app_id("é") == "blood.__"
+}
+
+priv fn from_portal(member: str, path: str, of: str, body: Vec<u8>) -> Message { Message { head: Head { kind: SIGNAL, member: member.clone(), path: path.clone(), of: of.clone() }, body: body.clone() } }
+
+test "the portal's answers open a session, and only its own presses count" {
+    if !(std.os.target() is .Linux) { return }
+    provide { Linux } {
+        let t = Desktop { app: "water", round: 3, keys: [Shortcut { keys: "ctrl+alt+f", label: "Open" }, Shortcut { keys: "f9", label: "f9" }] }
+        let yes: Vec<u8> = []
+        put_u32(mut yes, 0)
+        let no: Vec<u8> = []
+        put_u32(mut no, 1)
+        let of = "org.freedesktop.portal.Request"
+        assert hear_portal(mut t, from_portal("Response", "$PORTAL_PATH/request/1_5/other3", of, no))? is .None && t.keys_answer is .None
+        assert hear_portal(mut t, from_portal("Response", "$PORTAL_PATH/request/1_5/menubar3", of, yes))? is .None
+        assert t.session == "$PORTAL_PATH/session/1_5/menubar3" && t.keys_answer is .None
+        assert hear_portal(mut t, from_portal("Response", "$PORTAL_PATH/request/1_5/menubar3b", of, yes))? is .None && t.keys_answer == .Some(true)
+        for (session, id, want) in [(t.session.clone(), "f9", Option.Some { value: 2u64 }), (t.session.clone(), "f8", .None), ("${t.session}x", "f9", .None)] {
+            let body: Vec<u8> = []
+            put_str(mut body, session)
+            put_str(mut body, id)
+            assert hear_portal(mut t, from_portal("Activated", PORTAL_PATH, GLOBAL_KEYS, body))? == want
+        }
+        assert hear_portal(mut t, from_portal("Response", "$PORTAL_PATH/request/1_5/menubar3b", of, no))? is .None && t.keys_answer == .Some(false)
+        assert (try hear_portal(mut t, from_portal("Activated", PORTAL_PATH, GLOBAL_KEYS, []))).is_err()
+    }
+}

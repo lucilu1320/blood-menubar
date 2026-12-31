@@ -46,3 +46,21 @@ test "a row's picture is faded by how see-through it is" {
     // Windows writes a color with blue first: this is red 0xBF, green 0x3F and blue 0x7F.
     assert stamp(text.view_of(), 0x7F3FBF) == [127, 63, 191, 255, 0, 0, 0, 0, 63, 31, 95, 128]
 }
+
+test "Windows gives a shortcut to one asker, and its press is kept until it's read" {
+    if !(std.os.target() is .Windows) { return }
+    provide { Win } {
+        let one = WinTray {}
+        let two = WinTray {}
+        let c = chord("ctrl+alt+shift+f11") ?? Chord {}
+        let held = hold_win(mut one, c)
+        assert held != 0 && hold_win(mut two, c) == 0
+        let _ = Win.post(one.ears, 0x312, held, 0)
+        let e = Event {}
+        while Win.peek(mut e, one.ears, 0, 0, 1) != 0 { let _ = Win.dispatch(e) }
+        assert Win.kept(one.ears, SHORTCUT) == held && Win.forget(one.ears, SHORTCUT) == held && Win.kept(one.ears, SHORTCUT) == 0
+        assert Win.drop_keys(one.ears, held.to_i32()) != 0 && hold_win(mut two, c) != 0
+        close_win(mut one)
+        close_win(mut two)
+    }
+}

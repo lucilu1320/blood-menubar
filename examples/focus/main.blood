@@ -3,6 +3,8 @@ namespace focus
 
 priv const LENGTH: u64 = 25 * 60
 priv const SECOND: u64 = 1_000_000_000
+/// Opens the window from any app.
+priv const KEYS: str = "ctrl+alt+f"
 priv const W: f32 = 240.0
 priv const H: f32 = 296.0
 
@@ -42,11 +44,13 @@ fn clock(seconds: u64) -> str { "${seconds / 60}:${seconds / 10 % 6}${seconds % 
 /// The icon and its menu.
 fn draw(mut bar: menubar.Bar, mut s: State) {
     if bar.clicked() { s.panel.toggle() }
+    if bar.shortcut(KEYS, "Open the timer") { s.panel.toggle() }
     bar.icon("timer", color: if s.left == 0 { .Red } else { .Auto })
     if s.left < LENGTH { bar.title(clock(s.left)) }
     if s.left == 0 { bar.notify("Time for a break", "You focused for ${LENGTH / 60} minutes.") }
     // On GNOME a click on the icon opens the menu, so the window needs a row too.
     if bar.item(if s.panel.open { "Close Window" } else { "Open Window" }, id: "window") { s.panel.toggle() }
+    if bar.shortcut_failed(KEYS) { bar.note("Ctrl+Alt+F isn't available") }
     bar.separator()
     if bar.item(s.action(), id: "toggle") { s.toggle(std.perf.now_ns()) }
     if bar.item("Start over", enabled: s.left < LENGTH) { s.reset() }
@@ -160,4 +164,10 @@ test "a click on the icon opens the window, and another closes it" {
     assert s.panel.open
     let _ = menubar.press_icon { mut b => draw(mut b, mut s) }
     assert !s.panel.open
+}
+
+test "the shortcut opens the window" {
+    let s = State {}
+    let _ = menubar.press_shortcut(KEYS) { mut b => draw(mut b, mut s) }
+    assert s.panel.open
 }

@@ -1,6 +1,6 @@
 Package {
     name: "menubar"
-    version: "0.6.0"
+    version: "0.7.0"
     caps: []
     ffi: Ffi {
         symbols: [
@@ -24,18 +24,20 @@ Package {
             "UNUserNotificationCenter", "currentNotificationCenter", "requestAuthorizationWithOptions:completionHandler:", "addNotificationRequest:withCompletionHandler:",
             "UNMutableNotificationContent", "setBody:", "UNNotificationRequest", "requestWithIdentifier:content:trigger:",
             "SMAppService", "mainAppService", "status", "registerAndReturnError:", "unregisterAndReturnError:", "openSystemSettingsLoginItems",
+            "RegisterEventHotKey", "UnregisterEventHotKey", "GetApplicationEventTarget", "currentEvent", "type", "subtype", "data1", "timestamp",
+            "CGEventCreateKeyboardEvent", "NSEvent", "eventWithCGEvent:", "charactersIgnoringModifiers", "isEqualToString:",
             // Windows
             "SetProcessDpiAwarenessContext", "GetModuleHandleW", "GetModuleFileNameW", "InitCommonControlsEx", "CreateWindowExW", "DestroyWindow", "IsWindow",
             "SendMessageW", "PostMessageW", "MsgWaitForMultipleObjectsEx", "PeekMessageW", "DispatchMessageW", "SetForegroundWindow", "GetCursorPos",
             "GetSystemMetrics", "Shell_NotifyIconW", "Shell_NotifyIconGetRect", "SystemParametersInfoW", "GetDpiForSystem", "ShellExecuteW", "CreatePopupMenu", "AppendMenuW", "TrackPopupMenuEx", "DestroyMenu", "SetMenuItemInfoW", "GetSysColor", "CreateDIBSection", "SetDIBits",
             "GetDC", "ReleaseDC", "CreateCompatibleDC", "DeleteDC", "CreateCompatibleBitmap", "SelectObject", "DeleteObject", "CreateFontW", "GetTextFaceW",
-            "SetTextColor", "SetBkColor", "DrawTextW", "GetDIBits", "CreateIcon", "DestroyIcon", "RegGetValueW", "RegSetKeyValueW", "RegDeleteKeyValueW",
+            "SetTextColor", "SetBkColor", "DrawTextW", "GetDIBits", "CreateIcon", "DestroyIcon", "RegisterHotKey", "UnregisterHotKey", "GetProcAddress", "SetWindowLongPtrW", "GetPropW", "RemovePropW", "RegGetValueW", "RegSetKeyValueW", "RegDeleteKeyValueW",
             // Linux
             "socket", "connect", "send", "recv", "poll", "close", "getuid", "getpid", "getenv", "readlink", "access", "mkdir", "creat", "write", "unlink",
             // Read back by mac_tests.blood.
-            "numberOfItems", "itemAtIndex:", "title", "isEqualToString:", "state", "isEnabled", "isSeparatorItem", "isTemplate", "isHidden", "cornerRadius", "submenu", "performActionForItemAtIndex:",
+            "numberOfItems", "itemAtIndex:", "title", "state", "isEnabled", "isSeparatorItem", "isTemplate", "isHidden", "cornerRadius", "submenu", "performActionForItemAtIndex:",
         ]
-        macos: Link { frameworks: ["AppKit", "QuartzCore", "ServiceManagement", "UserNotifications"] }
+        macos: Link { frameworks: ["AppKit", "QuartzCore", "ServiceManagement", "UserNotifications", "Carbon", "CoreGraphics"] }
         windows: Link { libs: ["user32", "gdi32", "shell32", "comctl32", "advapi32", "kernel32"] }
     }
 }

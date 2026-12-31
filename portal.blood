@@ -1,0 +1,91 @@
+/// Shortcuts on Linux. The desktop's portal owns them: it asks the user, then sends a message for each
+/// press. KDE and GNOME 48 or later have this. Elsewhere asking is refused.
+namespace menubar
+
+priv const PORTAL: str = "org.freedesktop.portal.Desktop"
+priv const PORTAL_PATH: str = "/org/freedesktop/portal/desktop"
+priv const GLOBAL_KEYS: str = "org.freedesktop.portal.GlobalShortcuts"
+
+/// The name of this program's desktop file. GNOME 48 and 49 only take names with a dot in them.
+priv fn app_id(app: str) -> str {
+    let out = "blood."
+    for c in std.bytes.of_str(app) {
+        let plain = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-'
+        // No part of the name may start with a digit.
+        if out.len() == 6 && c >= '0' && c <= '9' { out.push("_") }
+        out.push(if plain { std.text.from_utf8_slice([c]) ?? "_" } else { "_" })
+    }
+    out
+}
+
+/// Asks for the shortcuts in `want`, in place of any from before. The answer comes in a message.
+priv fn hold_linux(mut t: Desktop, want: Vec<Shortcut>) needs { Linux } {
+    t.keys = want.clone()
+    t.keys_answer = .None
+    if t.fd < 0 { return }
+    // A session takes one list, so another list needs another session.
+    if !t.session.is_empty() { post(mut t, Head { to: PORTAL, path: t.session.clone(), of: "org.freedesktop.portal.Session", member: "Close" }, []) }
+    t.session = ""
+    t.asking = 0
+    if want.is_empty() { return }
+    if t.round == 0 {
+        // The portal wants to know which app is asking. One started from its desktop file is known
+        // already, and then this is refused, which is fine.
+        let name: Vec<u8> = []
+        put_str(mut name, app_id(t.app))
+        put_list(mut name, 8) { _ => }
+        post(mut t, Head { to: PORTAL, path: PORTAL_PATH, of: "org.freedesktop.host.portal.Registry", member: "Register", sig: "sa{sv}" }, name)
+    }
+    t.round += 1
+    let body: Vec<u8> = []
+    let token = "menubar${t.round}"
+    put_list(mut body, 8) { mut b => for k in ["handle_token", "session_handle_token"] { put_key(mut b, k); any_text(mut b, token) } }
+    post(mut t, Head { to: PORTAL, path: PORTAL_PATH, of: GLOBAL_KEYS, member: "CreateSession", sig: "a{sv}" }, body)
+    t.asking = t.serial
+}
+
+priv fn put_wanted(mut b: Vec<u8>, session: str, keys: Vec<Shortcut>, token: str) {
+    put_str(mut b, session)
+    put_list(mut b, 8) { mut b =>
+        for k in keys {
+            pad(mut b, 8)
+            put_str(mut b, k.keys)
+            put_list(mut b, 8) { mut b =>
+                put_key(mut b, "description"); any_text(mut b, k.label)
+                put_key(mut b, "preferred_trigger"); any_text(mut b, linux_keys(chord(k.keys) ?? Chord {}))
+            }
+        }
+    }
+    put_str(mut b, "")
+    put_list(mut b, 8) { mut b => put_key(mut b, "handle_token"); any_text(mut b, token) }
+}
+
+/// Reads what the portal says about shortcuts, and answers the number of one that was pressed.
+priv fn hear_portal(mut t: Desktop, m: Message) -> Option<u64> needs { Linux } fails { std.Malformed } {
+    let h = m.head
+    let at: u64 = 0
+    if h.kind == ERROR && h.reply == t.asking && t.asking != 0 {
+        say("this desktop gives no shortcuts: ${h.error}")
+        t.keys_answer = .Some(false)
+        t.asking = 0
+    }
+    if h.kind != SIGNAL { return .None }
+    if h.member == "Activated" && h.of == GLOBAL_KEYS && !t.session.is_empty() && get_str(m.body, mut at)? == t.session {
+        let id = get_str(m.body, mut at)?
+        return t.keys.find_index({ k => k.keys == id }).map({ move i => i + 1 })
+    }
+    if h.member != "Response" || t.round == 0 { return .None }
+    let opened = h.path.ends_with("/menubar${t.round}")
+    if !opened && !h.path.ends_with("/menubar${t.round}b") { return .None }
+    let yes = get_u32(m.body, mut at)? == 0
+    if !yes || !opened { t.keys_answer = .Some(yes); return .None }
+    if t.session.is_empty() {
+        // Both were given the same name, so one path says the other.
+        t.session = h.path.replace("/request/", "/session/")
+        let body: Vec<u8> = []
+        put_wanted(mut body, t.session, t.keys, "menubar${t.round}b")
+        post(mut t, Head { to: PORTAL, path: PORTAL_PATH, of: GLOBAL_KEYS, member: "BindShortcuts", sig: "oa(sa{sv})sa{sv}" }, body)
+        t.asking = t.serial
+    }
+    .None
+}

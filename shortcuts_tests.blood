@@ -1,0 +1,43 @@
+namespace menubar
+
+test "a shortcut is read however it's written" {
+    assert (chord("cmd+shift+f") ?? Chord {}) == Chord { command: true, shift: true, key: "f" }
+    for s in ["Shift+Cmd+F", " cmd + shift + f ", "shift+cmd+f"] { assert written(chord(s) ?? Chord {}) == "cmd+shift+f" }
+    for s in ["ctrl+alt+space", "f5", "shift+f12", "alt+up", "cmd+0"] { assert is_shortcut(s) }
+}
+
+test "one that can't be read, or would stop a key typing, is refused" {
+    for s in ["", "f", "shift+f", "shift+space", "enter", "cmd", "cmd+", "cmd+shift", "cmd+f+g", "cmd+ä", "cmd+f13", "comand+f", "+", "cmd++f"] { assert !is_shortcut(s) }
+}
+
+test "each key has one name, and its own number on each system" {
+    for i in 0..KEYS.len() {
+        for j in 0..i { assert KEYS[i].0 != KEYS[j].0 && KEYS[i].1 != KEYS[j].1 && KEYS[i].2 != KEYS[j].2 && KEYS[i].3 != KEYS[j].3 }
+    }
+}
+
+test "Command is Control where there is no Command key" {
+    let c = chord("cmd+alt+shift+enter") ?? Chord {}
+    assert mac_mods(c) == 0x100 | 0x200 | 0x800 && win_mods(c) == 0x4000 | 1 | 2 | 4 && linux_keys(c) == "CTRL+ALT+SHIFT+Return"
+    let d = chord("ctrl+f5") ?? Chord {}
+    assert mac_mods(d) == 0x1000 && win_mods(d) == 0x4000 | 2 && linux_keys(d) == "CTRL+F5"
+}
+
+test "a pressed shortcut answers once, and only its own" {
+    let opened: u64 = 0
+    let other: u64 = 0
+    let bar = press_shortcut("shift+cmd+f") { mut b =>
+        if b.shortcut("cmd+shift+f", "Open") { opened += 1 }
+        if b.shortcut("cmd+shift+f") { opened += 1 }
+        if b.shortcut("cmd+f") { other += 1 }
+        if b.item("Row") { other += 1 }
+    }
+    assert opened == 1 && other == 0
+    assert bar.shortcuts == [Shortcut { keys: "cmd+shift+f", label: "Open" }, Shortcut { keys: "cmd+f", label: "cmd+f" }]
+}
+
+test "a shortcut that failed is known however it's written" {
+    let b = new_bar(.None)
+    b.failed.push("cmd+shift+f")
+    assert b.shortcut_failed("Shift+Cmd+F") && !b.shortcut_failed("cmd+f") && !b.shortcut_failed("nonsense")
+}

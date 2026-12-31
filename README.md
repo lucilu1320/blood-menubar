@@ -20,7 +20,7 @@ Use it for anything you want to see at a glance or reach in one click:
 - **Shortcuts:** links and folders you open every day.
 - **Work in the background:** a build, a backup or a server, with a red pill when something goes wrong.
 
-It can also show a notification, or open a window of your own under the icon.
+It can also show a notification, open a window of your own under the icon, or answer a keyboard shortcut from any app.
 
 The package handles the menu bar. Getting the number or doing the work is up to your app.
 
@@ -79,7 +79,7 @@ echo 'export PATH="$HOME/.blood/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
 
 ```sh
 blood new water && cd water
-blood pkg add github:lucilu1320/blood-menubar@v0.6.0 --name menubar --allow-ffi
+blood pkg add github:lucilu1320/blood-menubar@v0.7.0 --name menubar --allow-ffi
 ```
 
 **3. Replace `main.blood`** with the example above, then run it:
@@ -107,6 +107,7 @@ A drop appears in your menu bar. Change the code and run it again to see the dif
 | `bar.quit("Quit")` | A row that ends the app, with ⌘Q |
 | `bar.notify("Disk nearly full", "2.3 GB left")` | A [notification](#notifications) |
 | `if bar.clicked() { .. }` | A click on the icon itself, to [open a window](#open-a-window). The menu then opens with a right click |
+| `if bar.shortcut("cmd+shift+f") { .. }` | A [keyboard shortcut](#shortcuts-from-any-app) that works in every app |
 | `bar.stop()` | Ends the app from your code |
 
 <img src="docs/pill.png" width="312" alt="Free Space with plenty of space left, and in a red pill at 2.3 GB">
@@ -127,11 +128,41 @@ It shows once when that becomes true, and not again until it has stopped being t
 
 On a Mac the app has to be [an `.app`](#make-it-a-mac-app), and macOS asks for permission the first time. Until you allow it, notifications wait in Notification Center.
 
+## Shortcuts from any app
+
+`bar.shortcut` answers `true` when the keys are pressed, whichever app is in front:
+
+```blood
+if bar.shortcut("cmd+shift+d", "Drank a glass") { glasses += 1 }
+```
+
+Write the keys as any of `cmd`, `ctrl`, `alt` and `shift`, then a letter, digit, `f1` to `f12`, an arrow (`up`), `space`, `enter`, `tab`, `escape` or `backspace`. `cmd` is Control on Windows and Linux. The second part says what the shortcut does, for desktops that ask the user first.
+
+- **The keys are yours while you draw them.** Leave the line out of a drawing, and other apps get them back.
+- **A shortcut can fail,** so `bar.shortcut_failed("cmd+shift+d")` tells you, and you can show a note in the menu.
+- **Pick keys other apps don't need.** While your app runs, `cmd+f` would stop Find working everywhere.
+- **A typo ends the app** the first time it's drawn. If your users choose the keys, ask `menubar.is_shortcut(keys)` first.
+
+| System | What to know |
+|---|---|
+| Mac | It needs no permission. Two apps can have the same shortcut, and then both hear it. |
+| Windows | Only one app can have a shortcut. For the next one it fails. |
+| Linux | It works on KDE Plasma 6 and GNOME 48 or later, which ask the user to agree, and ask again if you add one later. Elsewhere it fails. |
+
+On Linux the desktop also wants to know which app is asking, and looks for a file called `blood.` and your program's name. For `water`, save this as `~/.local/share/applications/blood.water.desktop`:
+
+```ini
+[Desktop Entry]
+Type=Application
+Name=Water
+Exec=/home/you/water
+```
+
 ## Open a window
 
 <img src="docs/focus.png" width="240" alt="The Focus example: a ring around the time left, with Start over and Pause below">
 
-*This is [Focus](examples/focus/main.blood), a 25-minute timer. Click its icon and this opens under it.*
+*This is [Focus](examples/focus/main.blood), a 25-minute timer. Click its icon, or press Control-Option-F in any app, and this opens under it.*
 
 Windows come from Blood's own `ui` package. It runs its own loop, so use `menubar.open` in place of `menubar.run`, and update the icon each time round:
 
@@ -229,7 +260,7 @@ test "a glass is counted" {
 }
 ```
 
-`press_icon` does the same for a click on the icon, and `bar.notices` lists the notifications. Rows inside a menu are written `Size > Large`, and a row with an `id` goes by its `id`. `bar.show()` gives the whole menu as text:
+`press_icon` does the same for a click on the icon and `press_shortcut("cmd+shift+d")` for a shortcut, and `bar.notices` lists the notifications. Rows inside a menu are written `Size > Large`, and a row with an `id` goes by its `id`. `bar.show()` gives the whole menu as text:
 
 ```text
 (internaldrive) 212 GB
@@ -271,7 +302,7 @@ blood pkg lock && blood run
 
 ## Updating
 
-Version 0.6 changes nothing in apps that already work. From 0.3, change `menubar.Mac` to `menubar.Host`.
+Versions 0.6 and 0.7 change nothing in apps that already work. From 0.3, change `menubar.Mac` to `menubar.Host`.
 
 ## License
 

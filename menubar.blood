@@ -57,9 +57,13 @@ pub struct Bar {
     pub notices: Vec<Notice> = []
     /// Whether the app asked for clicks on the icon itself, with `clicked`.
     pub takes_clicks: bool = false
+    pub shortcuts: Vec<Shortcut> = []
     priv above: Vec<str>
     priv hit: Option<Hit>
     priv on_icon: bool = false
+    /// The shortcut that was pressed, and those the system said no to.
+    priv pressed: Option<str> = .None
+    priv failed: Vec<str> = []
 }
 
 priv fn new_bar(move hit: Option<Hit>) -> Bar {

@@ -9,6 +9,9 @@ namespace menubar
 @derive(Copy)
 @repr(C) pub struct Rect { priv x: f64, priv y: f64, priv w: f64, priv h: f64 }
 
+@derive(Copy)
+@repr(C) pub struct KeysId { priv owner: u32 = 0x6D656E75, priv id: u32 = 0 }
+
 /// The macOS calls behind a menu bar item.
 pub extern service Mac {
     priv fn pool_push() -> Obj = "objc_autoreleasePoolPush"
@@ -130,6 +133,20 @@ pub extern service Mac {
     @objc("registerAndReturnError:") priv fn login_on(s: Obj, error: Option<std.ffi.MutPtr<u8>>) -> bool
     @objc("unregisterAndReturnError:") priv fn login_off(s: Obj, error: Option<std.ffi.MutPtr<u8>>) -> bool
     @objc("openSystemSettingsLoginItems") priv fn login_settings(c: Obj)
+
+    priv fn hold_keys(key: u32, mods: u32, move id: KeysId, target: u64, options: u32, mut out: u64) -> i32 = "RegisterEventHotKey"
+    priv fn drop_keys(held: u64) -> i32 = "UnregisterEventHotKey"
+    priv fn key_target() -> u64 = "GetApplicationEventTarget"
+    @objc("currentEvent") priv fn current_event(app: Obj) -> Option<Obj>
+    @objc("type") priv fn kind(event: Obj) -> u64
+    @objc("subtype") priv fn subtype(event: Obj) -> i16
+    @objc("data1") priv fn data(event: Obj) -> i64
+    @objc("timestamp") priv fn time(event: Obj) -> f64
+    priv fn key_press(source: u64, key: u16, down: bool) -> Option<Obj> = "CGEventCreateKeyboardEvent"
+    @objc_class("NSEvent") priv fn event_class() -> Obj
+    @objc("eventWithCGEvent:") priv fn event_of(c: Obj, press: Obj) -> Option<Obj>
+    @objc("charactersIgnoringModifiers") priv fn letters(event: Obj) -> Obj
+    @objc("isEqualToString:") priv fn is_same(a: Obj, b: Obj) -> bool
 }
 
 /// The length that makes a menu bar item as wide as what's in it.
@@ -250,7 +267,6 @@ priv fn switch_login() needs { Mac } {
 }
 
 /// What a Mac's icon is made of.
-@derive(Copy)
 priv struct MacTray {
     item: Obj = Obj { raw: 0 }
     pill: Obj = Obj { raw: 0 }
@@ -259,7 +275,19 @@ priv struct MacTray {
     rows: Obj = Obj { raw: 0 }
     clicks: Obj = Obj { raw: 0 }
     right_clicks: Obj = Obj { raw: 0 }
+    heard: Heard = Heard {}
+    /// The shortcuts whose keys are held down.
+    down: Vec<u64> = []
 }
+
+/// The last news of a shortcut: which one, whether it was pressed or let go, and when.
+@derive(Copy)
+priv struct Heard { keys: u64 = 0, kind: i16 = 0, time: f64 = 0.0 }
+
+/// Events of this kind bring news of shortcuts, with these numbers for a press and for letting go.
+priv const SYSTEM_EVENT: u64 = 14
+priv const PRESSED: i16 = 6
+priv const LET_GO: i16 = 9
 
 /// Shows `bar` in the menu bar.
 priv fn show(bar: Bar, t: MacTray) needs { Mac } {
@@ -308,8 +336,48 @@ priv fn close_mac(t: MacTray) needs { Mac } {
     for o in [t.item, t.pill, t.menu, t.rows, t.clicks, t.right_clicks] { Mac.release(o) }
 }
 
-priv fn clicks_mac(t: MacTray, bar: Bar) -> Vec<Click> needs { Mac } {
+/// The number of the key that types `name`. Letters move about between keyboards, so look for them.
+priv fn mac_key(name: str) -> u32 needs { Mac } {
+    let (_, usual, _, _) = KEYS[key_at(name) ?? 0]
+    if name.len() > 1 { return usual }
+    let want = text(name)
+    for key in 0..51u16 {
+        let .Some(press) = Mac.key_press(0, key, true) else { continue }
+        defer Mac.release(press)
+        if Mac.event_of(Mac.event_class(), press) is .Some(e) && Mac.is_same(Mac.letters(e), want) { return key.to_u32() }
+    }
+    usual
+}
+
+/// Listens for a shortcut, and answers its number here, or `0` if macOS says no. Other apps can listen
+/// for the same one. Listening alone would stop them hearing it.
+priv fn hold_mac(c: Chord) -> u64 needs { Mac } {
+    let pool = Mac.pool_push()
+    defer Mac.pool_pop(pool)
+    let held: u64 = 0
+    if Mac.hold_keys(mac_key(c.key), mac_mods(c), KeysId {}, Mac.key_target(), 0, mut held) == 0 { held } else { 0 }
+}
+
+/// The shortcut that `now` says was pressed. Letting go counts too if the press never showed, because
+/// a program with a loop of its own only leaves the last event to see.
+priv fn heard(mut last: Heard, mut down: Vec<u64>, now: Heard) -> Option<u64> {
+    if now.kind != PRESSED && now.kind != LET_GO || now.keys == last.keys && now.kind == last.kind && now.time == last.time { return .None }
+    last = now
+    let known = down.contains(now.keys)
+    down = down.filter { k => k != now.keys }
+    if now.kind == PRESSED { down.push(now.keys) }
+    if now.kind == LET_GO && known { .None } else { .Some(now.keys) }
+}
+
+priv fn pressed_mac(mut t: MacTray) -> Option<u64> needs { Mac } {
+    let .Some(e) = Mac.current_event(Mac.shared_app(Mac.app_class())) else { return .None }
+    if Mac.kind(e) != SYSTEM_EVENT { return .None }
+    heard(mut t.heard, mut t.down, Heard { keys: Mac.data(e).to_u64(), kind: Mac.subtype(e), time: Mac.time(e) })
+}
+
+priv fn clicks_mac(mut t: MacTray, bar: Bar) -> Vec<Click> needs { Mac } {
     let out: Vec<Click> = []
+    if !bar.shortcuts.is_empty() && pressed_mac(mut t) is .Some(held) { out.push(.Shortcut { held }) }
     if Mac.count(t.right_clicks) > 0 && bar.takes_clicks && !bar.rows.is_empty() {
         // Lent to the item for one click, so the menu opens in its usual place. This waits until it closes.
         Mac.set_menu(t.item, .Some(t.menu))

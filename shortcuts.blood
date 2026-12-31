@@ -1,0 +1,99 @@
+/// Shortcuts that work in any app: how they're written, and what each system calls their keys.
+namespace menubar
+
+/// A shortcut the app asked for. `label` says what it does, for desktops that ask the user first.
+@derive(Eq, Show)
+pub struct Shortcut { pub keys: str, pub label: str }
+
+@derive(Eq, Show)
+priv struct Chord { command: bool = false, control: bool = false, option: bool = false, shift: bool = false, key: str = "" }
+
+/// A key's name, its number on a Mac and on Windows, and its name on Linux.
+priv const KEYS: Vec<(str, u32, u32, str)> = [
+    ("a", 0, 0x41, "a"), ("b", 11, 0x42, "b"), ("c", 8, 0x43, "c"), ("d", 2, 0x44, "d"), ("e", 14, 0x45, "e"), ("f", 3, 0x46, "f")
+    ("g", 5, 0x47, "g"), ("h", 4, 0x48, "h"), ("i", 34, 0x49, "i"), ("j", 38, 0x4A, "j"), ("k", 40, 0x4B, "k"), ("l", 37, 0x4C, "l")
+    ("m", 46, 0x4D, "m"), ("n", 45, 0x4E, "n"), ("o", 31, 0x4F, "o"), ("p", 35, 0x50, "p"), ("q", 12, 0x51, "q"), ("r", 15, 0x52, "r")
+    ("s", 1, 0x53, "s"), ("t", 17, 0x54, "t"), ("u", 32, 0x55, "u"), ("v", 9, 0x56, "v"), ("w", 13, 0x57, "w"), ("x", 7, 0x58, "x")
+    ("y", 16, 0x59, "y"), ("z", 6, 0x5A, "z")
+    ("0", 29, 0x30, "0"), ("1", 18, 0x31, "1"), ("2", 19, 0x32, "2"), ("3", 20, 0x33, "3"), ("4", 21, 0x34, "4")
+    ("5", 23, 0x35, "5"), ("6", 22, 0x36, "6"), ("7", 26, 0x37, "7"), ("8", 28, 0x38, "8"), ("9", 25, 0x39, "9")
+    ("f1", 122, 0x70, "F1"), ("f2", 120, 0x71, "F2"), ("f3", 99, 0x72, "F3"), ("f4", 118, 0x73, "F4"), ("f5", 96, 0x74, "F5"), ("f6", 97, 0x75, "F6")
+    ("f7", 98, 0x76, "F7"), ("f8", 100, 0x77, "F8"), ("f9", 101, 0x78, "F9"), ("f10", 109, 0x79, "F10"), ("f11", 103, 0x7A, "F11"), ("f12", 111, 0x7B, "F12")
+    ("space", 49, 0x20, "space"), ("enter", 36, 0x0D, "Return"), ("tab", 48, 0x09, "Tab"), ("escape", 53, 0x1B, "Escape"), ("backspace", 51, 0x08, "BackSpace")
+    ("left", 123, 0x25, "Left"), ("right", 124, 0x27, "Right"), ("down", 125, 0x28, "Down"), ("up", 126, 0x26, "Up")
+]
+
+priv fn key_at(name: str) -> Option<u64> { KEYS.find_index({ k => k.0 == name }) }
+
+/// Reads a shortcut such as `cmd+shift+f`.
+priv fn chord(keys: str) -> Option<Chord> {
+    let c = Chord {}
+    for part in std.text.ascii_lower_str(keys).split("+") {
+        let name = part.trim()
+        match name {
+            "cmd" => c.command = true
+            "ctrl" => c.control = true
+            "alt" => c.option = true
+            "shift" => c.shift = true
+            _ => {
+                if !c.key.is_empty() || key_at(name) is .None { return .None }
+                c.key = name
+            }
+        }
+    }
+    // A plain letter would stop typing that letter in every app.
+    let alone = !c.command && !c.control && !c.option && !(c.key.len() > 1 && c.key.starts_with("f"))
+    if c.key.is_empty() || alone { .None } else { .Some(c) }
+}
+
+/// The one way each shortcut is written here, so `Shift+Cmd+F` and `cmd+shift+f` are the same.
+priv fn written(c: Chord) -> str {
+    "${if c.command { "cmd+" } else { "" }}${if c.control { "ctrl+" } else { "" }}${if c.option { "alt+" } else { "" }}${if c.shift { "shift+" } else { "" }}${c.key}"
+}
+
+priv fn bit(on: bool, v: u32) -> u32 { if on { v } else { 0 } }
+
+priv fn mac_mods(c: Chord) -> u32 { bit(c.command, 0x100) | bit(c.shift, 0x200) | bit(c.option, 0x800) | bit(c.control, 0x1000) }
+
+/// Windows and Linux have no Command key, and use Control where a Mac uses it. The last number asks for
+/// one message however long the keys are held.
+priv fn win_mods(c: Chord) -> u32 { bit(c.option, 1) | bit(c.command || c.control, 2) | bit(c.shift, 4) | 0x4000 }
+
+priv fn linux_keys(c: Chord) -> str {
+    let (_, _, _, key) = KEYS[key_at(c.key) ?? 0]
+    "${if c.command || c.control { "CTRL+" } else { "" }}${if c.option { "ALT+" } else { "" }}${if c.shift { "SHIFT+" } else { "" }}$key"
+}
+
+/// Whether `keys` is a shortcut `bar.shortcut` can take, for shortcuts your users choose.
+pub fn is_shortcut(keys: str) -> bool { chord(keys) is .Some(_) }
+
+/// Answers `true` once each time the keys are pressed, whichever app is in front. Write them as
+/// `cmd+shift+f`: any of `cmd`, `ctrl`, `alt` and `shift`, then a letter, digit, arrow (`up`), `f1` to
+/// `f12`, `space`, `enter`, `tab`, `escape` or `backspace`. `cmd` is Control on Windows and Linux.
+///
+/// The keys are yours for as long as they're drawn. `label` says what they do, for Linux desktops that
+/// ask the user first. Traps if `keys` can't be read or would stop a plain key typing, so a typo
+/// shows at once.
+pub fn Bar.shortcut(mut b: Bar, keys: str, label: str = "") -> bool {
+    let c = chord(keys)
+    assert c is .Some(_)
+    let name = written(c ?? Chord {})
+    if !b.shortcuts.any({ s => s.keys == name }) { b.shortcuts.push(Shortcut { keys: name.clone(), label: if label.is_empty() { name.clone() } else { label.clone() } }) }
+    if b.pressed != .Some(name) { return false }
+    b.pressed = .None
+    true
+}
+
+/// Whether the system said no to a shortcut, as Windows does when another app has it. A Mac lets apps
+/// share one, so there it's never known.
+pub fn Bar.shortcut_failed(b: Bar, keys: str) -> bool { chord(keys) is .Some(c) && b.failed.contains(written(c)) }
+
+/// What `draw` shows after a shortcut is pressed, for tests. Traps if `draw` doesn't ask for it.
+pub fn press_shortcut(keys: str, draw: (mut Bar) -> () fails E) -> Bar fails E {
+    let b = new_bar(.None)
+    b.pressed = chord(keys).map { move c => written(c) }
+    assert b.pressed is .Some(_)
+    draw(mut b)?
+    assert b.pressed is .None
+    if b.running { look(draw)? } else { b }
+}

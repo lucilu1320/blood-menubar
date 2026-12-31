@@ -10,9 +10,12 @@ pub struct Options { pub every: u64 = 0 }
 /// The time between drawings in nanoseconds, or `0` for none. More than 30 years counts as 30 years.
 priv fn wait_of(o: Options) -> u64 { std.num.min(o.every, 1_000_000_000) * 1_000_000_000 }
 
-/// A click on the icon, or on the row at `at`.
+/// A click on the icon or on the row at `at`, or a press of the shortcut with the number `held`.
 @derive(Copy)
-priv enum Click { Icon, Row { at: u64 } }
+priv enum Click { Icon, Row { at: u64 }, Shortcut { held: u64 } }
+
+/// A shortcut, and the number the system knows it by, or `0` if it said no.
+priv struct Held { keys: str, held: u64 }
 
 /// A place on the screen, in points.
 @derive(Copy, Eq, Show)
@@ -60,6 +63,10 @@ pub struct Tray {
     priv shown: u64 = 0
     /// The titles of the notifications that have been shown and still apply.
     priv noticed: Vec<str> = []
+    priv shortcuts: Vec<Held> = []
+    /// Shortcuts the system said no to. They stay here when the app stops asking, so one that turns to
+    /// other keys isn't led straight back.
+    priv refused: Vec<str> = []
     priv mac: MacTray = MacTray {}
     priv win: WinTray = WinTray {}
     priv linux: Desktop = Desktop {}
@@ -80,6 +87,7 @@ pub fn open() -> Tray needs { Mac, Win, Linux } {
 
 /// Takes the icon away.
 pub fn Tray.close(mut t: Tray) needs { Mac, Win, Linux } {
+    t.hold([])
     match std.os.target() {
         .MacOs => close_mac(t.mac)
         .Windows => close_win(mut t.win)
@@ -117,16 +125,27 @@ priv fn Tray.step(mut t: Tray, now: bool, draw: (mut Bar) -> () fails E) -> bool
     let pool: Option<Obj> = if std.os.target() is .MacOs { .Some(Mac.pool_push()) } else { .None }
     defer { if pool is .Some(p) { Mac.pool_pop(p) } }
     let clicks = match std.os.target() {
-        .MacOs => clicks_mac(t.mac, t.bar)
+        .MacOs => clicks_mac(mut t.mac, t.bar)
         .Windows => clicks_win(mut t.win, t.bar)
         _ => clicks_linux(mut t.linux, t.bar)
     }
     // Windows closes the hidden window to ask the program to end.
     if std.os.target() is .Windows && Win.alive(t.win.window) == 0 { return false }
+    if t.linux.keys_answer is .Some(yes) {
+        t.linux.keys_answer = .None
+        for s in t.shortcuts { t.refuse(s.keys, !yes) }
+        t.stale = true
+    }
     for c in clicks {
         t.stale = true
         let next = match c {
-            .Icon => { let b = new_bar(.None); b.on_icon = true; b }
+            .Icon => { let b = t.blank(.None); b.on_icon = true; b }
+            .Shortcut { held } => {
+                let .Some(at) = t.shortcuts.find_index({ s => s.held == held }) else { continue }
+                let b = t.blank(.None)
+                b.pressed = .Some(t.shortcuts[at].keys.clone())
+                b
+            }
             .Row { at } => {
                 if at >= t.bar.rows.len() || !t.bar.rows[at].look.enabled { continue }
                 match t.bar.rows[at].kind {
@@ -136,7 +155,7 @@ priv fn Tray.step(mut t: Tray, now: bool, draw: (mut Bar) -> () fails E) -> bool
                         match std.os.target() { .MacOs => switch_login(), .Windows => switch_login_win(), _ => switch_login_linux() }
                         continue
                     }
-                    .Item => new_bar(.Some(hit_at(t.bar.rows, at)))
+                    .Item => t.blank(.Some(hit_at(t.bar.rows, at)))
                     _ => continue
                 }
             }
@@ -146,8 +165,10 @@ priv fn Tray.step(mut t: Tray, now: bool, draw: (mut Bar) -> () fails E) -> bool
         if !next.running { return false }
     }
     if !now && !t.stale { return true }
-    let next = new_bar(.None)
+    let next = t.blank(.None)
     draw(mut next)?
+    // The app may want to say that a shortcut can't be had.
+    if t.hold(next.shortcuts) { next = t.blank(.None); draw(mut next)?; let _ = t.hold(next.shortcuts) }
     let changed = !t.bar.looks_like(next)
     t.bar = move next
     // A Mac's login tick and Windows' light or dark taskbar can change with nothing drawn differently.
@@ -166,6 +187,49 @@ priv fn Tray.step(mut t: Tray, now: bool, draw: (mut Bar) -> () fails E) -> bool
     t.noticed = t.bar.notices.map { n => n.title.clone() }
     t.drawn = std.perf.now_ns()
     t.bar.running
+}
+
+/// A drawing that knows which shortcuts failed.
+fn Tray.blank(t: Tray, move hit: Option<Hit>) -> Bar {
+    let b = new_bar(move hit)
+    b.failed = t.refused.clone()
+    b
+}
+
+/// Remembers whether the system said no to `keys`.
+fn Tray.refuse(mut t: Tray, keys: str, no: bool) {
+    t.refused = t.refused.filter { r => r != keys }
+    if no { t.refused.push(keys.clone()) }
+}
+
+/// Listens for the shortcuts in `want` and no others. Answers whether a new one failed.
+fn Tray.hold(mut t: Tray, want: Vec<Shortcut>) -> bool needs { Mac, Win, Linux } {
+    if t.shortcuts.len() == want.len() && want.all({ w => t.shortcuts.any({ s => s.keys == w.keys }) }) { return false }
+    if std.os.target() is .Linux {
+        hold_linux(mut t.linux, want)
+        for w in want { if !t.shortcuts.any({ s => s.keys == w.keys }) { t.refuse(w.keys, false) } }
+        // Known by their place in the list. The answer comes later, and may be no.
+        t.shortcuts = []
+        for i in 0..want.len() { t.shortcuts.push(Held { keys: want[i].keys.clone(), held: i + 1 }) }
+        return false
+    }
+    let kept: Vec<Held> = []
+    for s in t.shortcuts {
+        if want.any({ w => w.keys == s.keys }) { kept.push(Held { keys: s.keys.clone(), held: s.held }); continue }
+        if s.held == 0 { continue }
+        let _ = if std.os.target() is .MacOs { Mac.drop_keys(s.held) } else { Win.drop_keys(t.win.ears, s.held.to_i32()) }
+    }
+    let failed = false
+    for w in want {
+        if kept.any({ s => s.keys == w.keys }) { continue }
+        let c = chord(w.keys) ?? Chord {}
+        let held = if std.os.target() is .MacOs { hold_mac(c) } else { hold_win(mut t.win, c) }
+        t.refuse(w.keys, held == 0)
+        if held == 0 { failed = true }
+        kept.push(Held { keys: w.keys.clone(), held })
+    }
+    t.shortcuts = move kept
+    failed
 }
 
 /// Shows the notifications in `bar` that weren't there before.

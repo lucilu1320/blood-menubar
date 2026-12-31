@@ -43,6 +43,7 @@ namespace menubar
 pub extern service Win {
     priv fn dpi_aware(context: i64) -> i32 = "SetProcessDpiAwarenessContext"
     priv fn module(name: u64) -> u64 = "GetModuleHandleW"
+    priv fn module_of(@ptr name: [u16]) -> u64 = "GetModuleHandleW"
     priv fn file_name(module: u64, @ptr mut name: [u16], size: u32) -> u32 = "GetModuleFileNameW"
     priv fn controls(c: Controls) -> i32 = "InitCommonControlsEx"
     priv fn window(ex: u32, @ptr class: [u16], @ptr title: [u16], style: u32, x: i32, y: i32, w: i32, h: i32, parent: u64, menu: u64, instance: u64, param: u64) -> u64 = "CreateWindowExW"
@@ -86,6 +87,13 @@ pub extern service Win {
     priv fn pixels(dc: u64, bitmap: u64, first: u32, lines: u32, @ptr mut out: [u8], mut info: Bitmap, usage: u32) -> i32 = "GetDIBits"
     priv fn new_icon(instance: u64, w: i32, h: i32, planes: u8, bits: u8, @ptr mask: [u8], @ptr pixels: [u8]) -> u64 = "CreateIcon"
     priv fn drop_icon(icon: u64) -> i32 = "DestroyIcon"
+
+    priv fn hold_keys(window: u64, id: i32, mods: u32, key: u32) -> i32 = "RegisterHotKey"
+    priv fn drop_keys(window: u64, id: i32) -> i32 = "UnregisterHotKey"
+    priv fn address(module: u64, name: std.ffi.CStr) -> u64 = "GetProcAddress"
+    priv fn answer_with(window: u64, which: i32, address: u64) -> u64 = "SetWindowLongPtrW"
+    priv fn kept(window: u64, name: u64) -> u64 = "GetPropW"
+    priv fn forget(window: u64, name: u64) -> u64 = "RemovePropW"
 
     priv fn reg_get(root: u64, @ptr key: [u16], @ptr name: [u16], flags: u32, kind: u64, @ptr mut data: [u8], mut size: u32) -> i32 = "RegGetValueW"
     priv fn reg_set(root: u64, @ptr key: [u16], @ptr name: [u16], kind: u32, @ptr data: [u16], size: u32) -> i32 = "RegSetKeyValueW"
@@ -426,7 +434,44 @@ priv fn notify_win(t: WinTray, n: Notice) needs { Win } {
 }
 
 /// The hidden window that clicks are reported to, and the icon as it was last shown.
-priv struct WinTray { window: u64 = 0, rest: i64 = 0, note: Note = Note {}, checked: u64 = 0 }
+priv struct WinTray {
+    window: u64 = 0
+    rest: i64 = 0
+    note: Note = Note {}
+    checked: u64 = 0
+    /// The window that hears shortcuts, what answered its messages at first, and the last number used.
+    ears: u64 = 0
+    usual: u64 = 0
+    last_keys: i32 = 0
+}
+
+/// The message that says a shortcut was pressed.
+priv const SHORTCUT: u64 = 0x312
+
+/// Makes a hidden window that keeps what it's told. Its messages go to `SetProp`, which takes the same
+/// four values a window does and stores the third under the name of the second. For a shortcut that's
+/// its number under `SHORTCUT`, so nothing calls back into Blood. As with clicks, only the last press
+/// since the last look counts.
+priv fn grow_ears(mut t: WinTray) needs { Win } {
+    let class = wide("Static")
+    let none = wide("")
+    let user = wide("user32.dll")
+    let keep = Win.address(Win.module_of(user.view_of()), c"SetPropW")
+    let ears = Win.window(0, class.view_of(), none.view_of(), 0, 0, 0, 0, 0, 0xFFFF_FFFF_FFFF_FFFD, 0, Win.module(0), 0)
+    if keep == 0 || ears == 0 { return }
+    t.usual = Win.answer_with(ears, -4, keep)
+    t.ears = ears
+}
+
+/// Asks for a shortcut, and answers its number here, or `0` if Windows says no.
+priv fn hold_win(mut t: WinTray, c: Chord) -> u64 needs { Win } {
+    if t.ears == 0 { grow_ears(mut t) }
+    if t.ears == 0 { return 0 }
+    let (_, _, key, _) = KEYS[key_at(c.key) ?? 0]
+    // Windows takes numbers up to 0xBFFF.
+    t.last_keys = t.last_keys % 0xBFFF + 1
+    if Win.hold_keys(t.ears, t.last_keys, win_mods(c), key) != 0 { t.last_keys.to_u64() } else { 0 }
+}
 
 priv fn open_win() -> WinTray needs { Win } {
     let _ = Win.dpi_aware(-4)
@@ -443,6 +488,7 @@ priv fn close_win(mut t: WinTray) needs { Win } {
     let _ = Win.notify(2, Note { window: t.window })
     if t.note.icon != 0 { let _ = Win.drop_icon(t.note.icon) }
     let _ = Win.close(t.window)
+    if t.ears != 0 { let _ = Win.answer_with(t.ears, -4, t.usual); let _ = Win.close(t.ears) }
 }
 
 priv fn show_win(mut t: WinTray, bar: Bar) needs { Win } {
@@ -475,7 +521,10 @@ priv fn last_click(t: WinTray) -> i64 needs { Win } {
 priv fn clicks_win(mut t: WinTray, bar: Bar) -> Vec<Click> needs { Win } {
     if t.checked > 0 && std.perf.now_ns() - t.checked > CHECK_NS { keep_shown(mut t) }
     let click = last_click(t)
-    if click == 0 { return [] }
+    if click == 0 {
+        let held = if t.ears == 0 { 0u64 } else { Win.forget(t.ears, SHORTCUT) }
+        return if held == 0 { [] } else { [.Shortcut { held }] }
+    }
     if click == LEFT_CLICK && bar.takes_clicks { return [.Icon] }
     let picked = choose(bar, t.window)
     // Clicks on the icon while the menu was open only closed it.
@@ -508,7 +557,7 @@ priv fn spot_win(t: WinTray, w: f32, h: f32) -> Option<Spot> needs { Win } {
 /// Waits for something to happen, for up to `left` nanoseconds.
 priv fn sleep_win(t: WinTray, left: Option<u64>) needs { Win } {
     // A click may have come in while drawing.
-    if Win.send(t.window, COUNT_TICKS, 0, 0) != t.rest { return }
+    if Win.send(t.window, COUNT_TICKS, 0, 0) != t.rest || t.ears != 0 && Win.kept(t.ears, SHORTCUT) != 0 { return }
     let ms = std.num.min(CHECK_NS, left ?? CHECK_NS) / 1_000_000 + 1
     let _ = Win.wait(0, 0, ms.to_u32(), 0x4FF, 4)
     let e = Event {}

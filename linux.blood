@@ -65,6 +65,13 @@ priv struct Desktop {
     /// Where the icon was last clicked, if the desktop says so.
     at: Option<Spot> = .None
     refused: bool = false
+    /// The shortcuts asked for, where the desktop keeps them, and the message that asked.
+    keys: Vec<Shortcut> = []
+    session: str = ""
+    asking: u32 = 0
+    round: u32 = 0
+    /// Whether it agreed, once it says.
+    keys_answer: Option<bool> = .None
 }
 
 /// What the pictures and ticks depend on besides the app itself.
@@ -552,7 +559,7 @@ priv fn open_link(mut t: Desktop, url: str) needs { Linux } {
     put_str(mut body, "")
     put_str(mut body, url)
     put_list(mut body, 8) { _ => }
-    post(mut t, Head { to: "org.freedesktop.portal.Desktop", path: "/org/freedesktop/portal/desktop", of: "org.freedesktop.portal.OpenURI", member: "OpenURI", sig: "ssa{sv}" }, body)
+    post(mut t, Head { to: PORTAL, path: PORTAL_PATH, of: "org.freedesktop.portal.OpenURI", member: "OpenURI", sig: "ssa{sv}" }, body)
     t.opening = t.serial
 }
 
@@ -623,6 +630,8 @@ priv fn clicks_linux(mut t: Desktop, bar: Bar) -> Vec<Click> needs { Linux } {
         if !receive(t.fd, mut t.inbox) { say("the desktop session ended"); close_linux(mut t); break }
         try {
             while take_message(mut t.inbox)? is .Some(m) {
+                let pressed = (try hear_portal(mut t, m)).ok() ?? .None
+                if pressed is .Some(held) { out.push(.Shortcut { held }) }
                 let numbers = (try answer(mut t, m, bar)).ok() ?? []
                 for n in numbers { if n == ICON { out.push(.Icon) } else if row_of(t.rows, bar.rows, n) is .Some(at) { out.push(.Row { at }) } }
             }
