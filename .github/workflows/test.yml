@@ -49,14 +49,17 @@ jobs:
           "$env:LOCALAPPDATA\Programs\Blood\bin" >> $env:GITHUB_PATH
       - run: blood --version && blood check
       - run: blood test
-      - run: blood build freespace.main -o freespace.exe
+      - run: blood build freespace.main -o Free-Space-Windows.exe
       - name: Run the example app
         shell: pwsh
         run: |
-          $p = Start-Process .\freespace.exe -PassThru
+          $p = Start-Process .\Free-Space-Windows.exe -PassThru
           Start-Sleep 5
           if ($p.HasExited) { throw "it stopped with code $($p.ExitCode)" }
           $p.Kill()
+      - name: Keep it for the release
+        uses: actions/upload-artifact@v7
+        with: { name: Free-Space-Windows, path: Free-Space-Windows.exe, if-no-files-found: error }
       - name: Check the Focus example
         shell: bash
         run: |
