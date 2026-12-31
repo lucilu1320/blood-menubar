@@ -1,6 +1,7 @@
 # blood-menubar
 
 [![BloodPkg](https://bloodpkg.org/badge/lucilu1320/blood-menubar.svg)](https://bloodpkg.org/pkg/lucilu1320/blood-menubar/)
+[![Mentioned in Awesome Blood](https://awesome.re/mentioned-badge.svg)](https://github.com/hashgraph-online/awesome-blood)
 
 A package for making menu bar apps in [Blood](https://github.com/anomalyco/blood). You write what your app shows, and it does the rest.
 
