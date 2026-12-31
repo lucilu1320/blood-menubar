@@ -147,7 +147,7 @@ Write the keys as any of `cmd`, `ctrl`, `alt` and `shift`, then a letter, digit,
 |---|---|
 | Mac | It needs no permission. Two apps can have the same shortcut, and then both hear it. |
 | Windows | Only one app can have a shortcut. For the next one it fails. |
-| Linux | It works on KDE Plasma 6 and GNOME 48 or later, which ask the user to agree, and ask again if you add one later. Elsewhere it fails. |
+| Linux | It works on KDE Plasma 6 and GNOME 50, which ask the user to agree, and ask again if you add one later. GNOME 48 and 49 should work too, but haven't been tried. Elsewhere it fails. In a test on KDE, letters worked but function keys such as `f9` never arrived. |
 
 On Linux the desktop also wants to know which app is asking, and looks for a file called `blood.` and your program's name. For `water`, save this as `~/.local/share/applications/blood.water.desktop`:
 
