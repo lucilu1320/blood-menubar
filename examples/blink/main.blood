@@ -9,6 +9,8 @@ priv const W: f32 = 268.0
 priv const H: f32 = 86.0
 priv const SIDE: f32 = 12.0
 priv const TAIL: f32 = 8.0
+/// A thin line around the bubble, so it shows over dark windows too.
+priv const EDGE: ui.Color = ui.Color.from_rgb(0x4A4A4E, 1.0)
 
 @derive(Copy, Eq)
 pub enum Msg { Tick, Done, Tray }
@@ -114,8 +116,8 @@ fn draw(mut bar: menubar.Bar, mut s: State) {
 /// The bubble.
 fn view(s: State, mut v: ui.View<Msg>) {
     if !s.bubble.open { return }
-    let dark = ui.Color.from_rgb(0x1C1C1E, 1.0)
-    let body = v.style(ui.Style { bg: .Some(dark), radius: 14.0, shadow_blur: 10.0, shadow_dy: 2.0, shadow_alpha: 0.3 })
+    let dark = ui.Color.from_rgb(0x2A2A2D, 1.0)
+    let body = v.style(ui.Style { bg: .Some(dark), radius: 14.0, border_w: 1.0, border: .Some(EDGE), shadow_blur: 10.0, shadow_dy: 2.0, shadow_alpha: 0.3 })
     let title = v.style(ui.Style { color: .Some(ui.Color.from_rgb(0xF5F5F7, 1.0)), font: ui.Font.aligned(13.0, ui.FACE_MEDIUM, .Left) })
     let small = v.style(ui.Style { color: .Some(ui.Color.from_rgb(0x98989D, 1.0)), font: ui.Font.aligned(12.0, 0, .Left) })
     let count = v.style(ui.Style { color: .Some(ui.Color.from_rgb(0xF5F5F7, 1.0)), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center), text_trim: .Cap })
@@ -130,7 +132,7 @@ fn view(s: State, mut v: ui.View<Msg>) {
                 v.stack("time", ui.Box { w: .Fixed { pt: 34.0 }, h: .Fixed { pt: 34.0 }, align: .Center, justify: .Center }) { mut v =>
                     v.canvas_static("ring", ui.Size.new(34.0, 34.0)) { mut c =>
                         let middle = ui.canvas.Pt { x: 17.0, y: 17.0 }
-                        c.arc(middle, 15.0, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 3.0, ink: ui.Color.from_rgb(0x343437, 1.0) })
+                        c.arc(middle, 15.0, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 3.0, ink: ui.Color.from_rgb(0x454549, 1.0) })
                         let part = s.part()
                         if part > 0.0 { c.arc(middle, 15.0, -1.5708, -1.5708 + 6.2832 * part, ui.canvas.StrokeStyle { width: 3.0, ink: ui.Color.from_rgb(0x7CC4A4, 1.0) }) }
                     }
@@ -153,8 +155,14 @@ fn State.part(s: State) -> f32 { if s.end is .Some(end) && end > s.now { (end - 
 priv fn tail(mut v: ui.View<Msg>, at: Option<Tail>, ink: ui.Color) {
     v.canvas_static("tail", ui.Size.new(W, TAIL)) { mut c =>
         let .Some(t) = at else { return }
-        let (tip, base) = if t.on_top { (0.0f32, TAIL) } else { (TAIL, 0.0f32) }
-        c.tri_solid(ui.canvas.Pt.new(t.x - TAIL, base), ui.canvas.Pt.new(t.x + TAIL, base), ui.canvas.Pt.new(t.x, tip), ink, 0)
+        // It goes over the bubble's edge, to open it up.
+        let (tip, base) = if t.on_top { (0.5f32, TAIL + 1.0) } else { (TAIL - 0.5, -1.0f32) }
+        let left = ui.canvas.Pt.new(t.x - TAIL, base)
+        let right = ui.canvas.Pt.new(t.x + TAIL, base)
+        let end = ui.canvas.Pt.new(t.x, tip)
+        c.set_overlay(true)
+        c.tri_solid(left, right, end, ink, 0)
+        for side in [left, right] { c.line(side, end, ui.canvas.StrokeStyle { width: 1.0, ink: EDGE }) }
     }
 }
 
