@@ -29,12 +29,12 @@ jobs:
         run: |
           ICON=examples/freespace/icon.png sh app.sh freespace.main "Free Space" org.example.freespace
           codesign --verify --strict "Free Space.app"
-      - name: Check the Focus example
+      - name: Check the Focus and Blink examples
         run: |
-          mkdir ../all && cp -R . ../all/menubar && cp -R examples/focus ../all/focus && rm ../all/menubar/workspace.blood && cd ../all
-          sed 's/source: .Git {[^}]*}, //' menubar/examples/focus/package.blood > focus/package.blood
-          echo 'Workspace { members: ["menubar", "focus"] }' > workspace.blood
-          blood pkg lock && blood check && blood test focus && blood build focus.main -o focus.out
+          mkdir ../all && cp -R . ../all/menubar && cp -R examples/focus examples/blink ../all/ && rm ../all/menubar/workspace.blood && cd ../all
+          for e in focus blink; do sed 's/source: .Git {[^}]*}, //' menubar/examples/$e/package.blood > $e/package.blood; done
+          echo 'Workspace { members: ["menubar", "focus", "blink"] }' > workspace.blood
+          blood pkg lock && blood check && blood test focus && blood test blink && blood build focus.main -o focus.out && blood build blink.main -o blink.out
   windows:
     runs-on: windows-latest
     timeout-minutes: 15
@@ -60,13 +60,13 @@ jobs:
       - name: Keep it for the release
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: Free-Space-Windows, path: Free-Space-Windows.exe, if-no-files-found: error }
-      - name: Check the Focus example
+      - name: Check the Focus and Blink examples
         shell: bash
         run: |
-          mkdir ../all && cp -R . ../all/menubar && cp -R examples/focus ../all/focus && rm ../all/menubar/workspace.blood && cd ../all
-          sed 's/source: .Git {[^}]*}, //' menubar/examples/focus/package.blood > focus/package.blood
-          echo 'Workspace { members: ["menubar", "focus"] }' > workspace.blood
-          blood pkg lock && blood check && blood test focus && blood build focus.main -o focus.exe
+          mkdir ../all && cp -R . ../all/menubar && cp -R examples/focus examples/blink ../all/ && rm ../all/menubar/workspace.blood && cd ../all
+          for e in focus blink; do sed 's/source: .Git {[^}]*}, //' menubar/examples/$e/package.blood > $e/package.blood; done
+          echo 'Workspace { members: ["menubar", "focus", "blink"] }' > workspace.blood
+          blood pkg lock && blood check && blood test focus && blood test blink && blood build focus.main -o focus.exe && blood build blink.main -o blink.exe
   linux:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -83,9 +83,9 @@ jobs:
       - run: blood build freespace.main -o freespace
       - name: Run the example app
         run: timeout 5 dbus-run-session ./freespace || [ $? = 124 ]
-      - name: Check the Focus example
+      - name: Check the Focus and Blink examples
         run: |
-          mkdir ../all && cp -R . ../all/menubar && cp -R examples/focus ../all/focus && rm ../all/menubar/workspace.blood && cd ../all
-          sed 's/source: .Git {[^}]*}, //' menubar/examples/focus/package.blood > focus/package.blood
-          echo 'Workspace { members: ["menubar", "focus"] }' > workspace.blood
-          blood pkg lock && blood check && blood test focus
+          mkdir ../all && cp -R . ../all/menubar && cp -R examples/focus examples/blink ../all/ && rm ../all/menubar/workspace.blood && cd ../all
+          for e in focus blink; do sed 's/source: .Git {[^}]*}, //' menubar/examples/$e/package.blood > $e/package.blood; done
+          echo 'Workspace { members: ["menubar", "focus", "blink"] }' > workspace.blood
+          blood pkg lock && blood check && blood test focus && blood test blink

@@ -1,0 +1,259 @@
+/// An eye in the menu bar that closes slowly. After 20 minutes a bubble asks you to look far away.
+namespace blink
+
+priv const SECOND: u64 = 1_000_000_000
+priv const WORK: u64 = 20 * 60 * SECOND
+priv const REST: u64 = 20 * SECOND
+/// The bubble's window, with room around it for its shadow.
+priv const W: f32 = 268.0
+priv const H: f32 = 86.0
+priv const SIDE: f32 = 12.0
+priv const TAIL: f32 = 8.0
+
+@derive(Copy, Eq)
+pub enum Msg { Tick, Done, Tray }
+
+/// Where the bubble's tail is, from the left, and whether it's on top.
+@derive(Copy, Eq)
+pub struct Tail { x: f32, on_top: bool }
+
+@derive(Eq)
+pub struct State {
+    now: u64 = 0
+    /// When the next break is due, or `None` while paused.
+    due: Option<u64> = .Some(WORK)
+    /// When this break is over.
+    end: Option<u64> = .None
+    bubble: menubar.Panel = menubar.Panel {}
+    tail: Option<Tail> = .None
+    /// Whether the mouse is on the bubble, which keeps it open.
+    held: bool = false
+    /// Whether the icon's place is known. Without it, a notification takes the place of the bubble.
+    has_place: bool = false
+}
+
+fn State.rest(mut s: State) {
+    s.end = .Some(s.now + REST)
+    s.bubble = menubar.Panel { open: true }
+}
+
+fn State.work(mut s: State) {
+    s.end = .None
+    s.bubble.open = false
+    s.due = .Some(s.now + WORK)
+}
+
+/// Moves on to `now`, in nanoseconds.
+fn State.tick(mut s: State, now: u64) {
+    s.now = now
+    if s.end is .Some(end) { if now >= end && !s.held { s.work() } } else if s.due is .Some(due) && now >= due { s.rest() }
+}
+
+fn State.seconds(s: State) -> u64 { if s.end is .Some(end) && end > s.now { (end - s.now + SECOND - 1) / SECOND } else { 0 } }
+
+/// How far the eye is open, in steps small enough not to be noticed. It's half shut when a break is due.
+fn State.open(s: State) -> f32 {
+    if s.end is .Some(_) { return 0.0 }
+    let .Some(due) = s.due else { return 0.0 }
+    let left = if due > s.now { due - s.now } else { 0 }
+    0.5 + 0.5 * ((left * 20 + WORK - 1) / WORK).to_f32() / 20.0
+}
+
+priv const EYE: u64 = 36
+
+/// An eye, as four bytes a pixel. Only how solid they are counts.
+fn eye(open: f32) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(EYE * EYE * 4)
+    for i in 0..EYE * EYE {
+        // Sixteen points in each pixel make smooth edges.
+        let hit: u64 = 0
+        for p in 0..16u64 {
+            let x = (i % EYE).to_f32() + (p % 4).to_f32() / 4.0 + 0.125 - 18.0
+            let y = (i / EYE).to_f32() + (p / 4).to_f32() / 4.0 + 0.125 - 18.0
+            if in_eye(x, y, open) { hit += 1 }
+        }
+        for v in [0u64, 0, 0, hit * 255 / 16] { out.push(v.to_u8()) }
+    }
+    out
+}
+
+/// Whether a point is on the eye's lids or pupil. `x` and `y` count from the middle.
+priv fn in_eye(x: f32, y: f32, open: f32) -> bool {
+    let along = x / 15.5
+    let bend = 1.0 - along * along
+    if bend < 0.0 { return false }
+    let low = 9.5 * bend
+    // The upper lid comes down to meet the lower one.
+    let high = low - 19.0 * bend * open
+    let slope = 19.0 * along / 15.5
+    if (y - low).abs() < lid(slope) || (y - high).abs() < lid(slope * (1.0 - 2.0 * open)) { return true }
+    open > 0.0 && y > high && y < low && x * x + y * y < 25.0
+}
+
+/// Half of how thick a lid is, measured upwards, so it's as thick where it's steep as where it's flat.
+priv fn lid(slope: f32) -> f32 { 1.5 * (1.0 + slope * slope).sqrt() }
+
+/// The icon and its menu.
+fn draw(mut bar: menubar.Bar, mut s: State) {
+    if bar.clicked() { if s.end is .Some(_) { s.work() } else { s.rest() } }
+    bar.shape(eye(s.open()))
+    match s.due {
+        _ if s.end is .Some(_) => bar.note("Look out of the window")
+        .Some(due) => { let left = (due - std.num.min(s.now, due)) / (60 * SECOND) + 1; bar.note("Next break in $left min") }
+        .None => bar.note("Paused")
+    }
+    if bar.item("Take a Break Now", enabled: s.end is .None) { s.rest() }
+    if bar.item("Pause", ticked: s.due is .None) { if s.due is .None { s.work() } else { s.work(); s.due = .None } }
+    bar.separator()
+    bar.login("Start at Login")
+    bar.quit("Quit Blink")
+    if s.end is .Some(_) && !s.has_place { bar.notify("Look out of the window", "It rests your eyes.") }
+}
+
+/// The bubble.
+fn view(s: State, mut v: ui.View<Msg>) {
+    if !s.bubble.open { return }
+    let dark = ui.Color.from_rgb(0x1C1C1E, 1.0)
+    let body = v.style(ui.Style { bg: .Some(dark), radius: 14.0, shadow_blur: 10.0, shadow_dy: 2.0, shadow_alpha: 0.3 })
+    let title = v.style(ui.Style { color: .Some(ui.Color.from_rgb(0xF5F5F7, 1.0)), font: ui.Font.aligned(13.0, ui.FACE_MEDIUM, .Left) })
+    let small = v.style(ui.Style { color: .Some(ui.Color.from_rgb(0x98989D, 1.0)), font: ui.Font.aligned(12.0, 0, .Left) })
+    let count = v.style(ui.Style { color: .Some(ui.Color.from_rgb(0xF5F5F7, 1.0)), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center), text_trim: .Cap })
+    let fade = v.style(ui.Style { fade_enter: true })
+    let on_top = s.tail is .Some(t) && t.on_top
+    v.col("all", ui.Box { style: fade, h: .Fill, justify: if on_top { .Start } else { .End } }) { mut v =>
+        if on_top { tail(mut v, s.tail, dark) }
+        v.row("sides", ui.Box { pad: ui.Insets { left: SIDE, top: 0.0, right: SIDE, bottom: 0.0 } }) { mut v =>
+            v.row("body", ui.Box { style: body, h: .Fixed { pt: 60.0 }, pad: ui.Insets { left: 14.0, top: 0.0, right: 14.0, bottom: 0.0 }, gap: 12.0, align: .Center }) { mut v =>
+                // A click is enough to close it.
+                v.on_click(Msg.Done)
+                v.stack("time", ui.Box { w: .Fixed { pt: 34.0 }, h: .Fixed { pt: 34.0 }, align: .Center, justify: .Center }) { mut v =>
+                    v.canvas_static("ring", ui.Size.new(34.0, 34.0)) { mut c =>
+                        let middle = ui.canvas.Pt { x: 17.0, y: 17.0 }
+                        c.arc(middle, 15.0, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 3.0, ink: ui.Color.from_rgb(0x343437, 1.0) })
+                        let part = s.part()
+                        if part > 0.0 { c.arc(middle, 15.0, -1.5708, -1.5708 + 6.2832 * part, ui.canvas.StrokeStyle { width: 3.0, ink: ui.Color.from_rgb(0x7CC4A4, 1.0) }) }
+                    }
+                    v.col("middle", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => v.text("count", "${s.seconds()}", count) }
+                }
+                v.col("words", ui.Box { gap: 2.0 }) { mut v =>
+                    v.text("title", "Look out of the window", title)
+                    v.text("small", "It rests your eyes", small)
+                }
+            }
+        }
+        if !on_top { tail(mut v, s.tail, dark) }
+    }
+}
+
+/// How much of the break is left.
+fn State.part(s: State) -> f32 { if s.end is .Some(end) && end > s.now { (end - s.now).to_f32() / REST.to_f32() } else { 0.0 } }
+
+/// The point that shows which icon the bubble belongs to.
+priv fn tail(mut v: ui.View<Msg>, at: Option<Tail>, ink: ui.Color) {
+    v.canvas_static("tail", ui.Size.new(W, TAIL)) { mut c =>
+        let .Some(t) = at else { return }
+        let (tip, base) = if t.on_top { (0.0f32, TAIL) } else { (TAIL, 0.0f32) }
+        c.tri_solid(ui.canvas.Pt.new(t.x - TAIL, base), ui.canvas.Pt.new(t.x + TAIL, base), ui.canvas.Pt.new(t.x, tip), ink, 0)
+    }
+}
+
+/// Where the tail goes on a bubble at `b`. None if the icon is beside it, as with a taskbar on the left.
+fn tail_at(p: menubar.IconPlace, b: menubar.Spot, up: bool) -> Option<Tail> {
+    let x = p.icon.x + p.icon.w / 2.0 - b.x
+    if x < SIDE || x > W - SIDE { return .None }
+    // Stay clear of the round corners.
+    let x = std.num.clamp(x, SIDE + 14.0 + TAIL, W - SIDE - 14.0 - TAIL)
+    .Some(Tail { x, on_top: p.icon.y > b.y == up })
+}
+
+pub fn main() {
+    provide { menubar.Host, ui.WindowHost } {
+        let tray = menubar.open()
+        defer tray.close()
+        let app = ui.app.Runner.open<ui.app.Main, Msg>()
+        defer app.close()
+        app.set_quit_policy(.Explicit)
+        let start = std.perf.now_ns()
+        let s = State {}
+        while app.next(mut s,
+            { s, mut shell =>
+                // This kind of window is see-through, stays on top and never takes the keyboard.
+                shell.window_with(ui.app.MAIN, "Blink", ui.app.WindowSpec { kind: .OverlayHud { size: ui.Size.new(W, H), origin: s.bubble.at.map({ move p => ui.app.Point.new(p.x, p.y) }), visible: s.bubble.open && s.has_place } })
+                shell.every("tick", std.time.Duration { ns: if s.end is .Some(_) { 200_000_000 } else { 5_000_000_000 } }, .Tick)
+                if tray.fd() is .Some(fd) { shell.fd(fd, .Tray) }
+            },
+            { _, s, mut v => view(s, mut v) },
+            { mut s, move msg, mut _cmds => if msg == .Done { s.work() } }
+        ) {
+            let before = s.clone()
+            s.held = is_under_mouse(mut app)
+            s.tick(std.perf.now_ns() - start)
+            if !tray.update({ mut bar => draw(mut bar, mut s) }) { break }
+            tray.place(mut s.bubble, W, H)
+            let place = tray.icon_at()
+            s.has_place = place is .Some(_)
+            s.tail = if place is .Some(p) && s.bubble.at is .Some(b) { tail_at(p, b, std.os.target() is .MacOs) } else { .None }
+            if s != before { app.invalidate(ui.app.MAIN) }
+        }
+    }
+}
+
+fn is_under_mouse(mut app: ui.app.Runner<ui.app.Main, Msg>) -> bool {
+    let .Some(at) = app.find_slot(ui.app.MAIN) else { return false }
+    let .Some(slot) = app.take_slot(at) else { return false }
+    let on = !slot.session.scene.hovered().is_none()
+    app.restore_slot(at, move slot)
+    on
+}
+
+test "the eye closes over 20 minutes, then the bubble shows for 20 seconds" {
+    let s = State {}
+    assert s.open() == 1.0
+    s.tick(WORK / 2)
+    assert s.open() > 0.7 && s.open() < 0.8 && !s.bubble.open
+    s.tick(WORK)
+    assert s.open() == 0.0 && s.bubble.open && s.seconds() == 20
+    s.tick(WORK + 19 * SECOND)
+    assert s.bubble.open && s.seconds() == 1
+    s.tick(WORK + REST)
+    assert !s.bubble.open && s.open() == 1.0
+}
+
+test "the bubble stays while the mouse is on it" {
+    let s = State {}
+    s.tick(WORK)
+    s.held = true
+    s.tick(WORK + 60 * SECOND)
+    assert s.bubble.open && s.seconds() == 0
+    s.held = false
+    s.tick(WORK + 61 * SECOND)
+    assert !s.bubble.open
+}
+
+test "a click starts a break and another ends it, and pausing stops them" {
+    let s = State {}
+    let _ = menubar.press_icon { mut b => draw(mut b, mut s) }
+    assert s.bubble.open
+    let _ = menubar.press_icon { mut b => draw(mut b, mut s) }
+    assert !s.bubble.open
+    let _ = menubar.press("Pause") { mut b => draw(mut b, mut s) }
+    s.tick(WORK * 3)
+    assert !s.bubble.open && s.open() == 0.0
+    let _ = menubar.press("Pause") { mut b => draw(mut b, mut s) }
+    assert s.open() == 1.0
+}
+
+test "where the icon's place isn't known, it sends a notification" {
+    let s = State {}
+    s.rest()
+    assert menubar.look({ mut b => draw(mut b, mut s) }).notices.len() == 1
+    s.has_place = true
+    assert menubar.look({ mut b => draw(mut b, mut s) }).notices.is_empty()
+}
+
+test "the tail points at the icon from either side" {
+    let p = menubar.IconPlace { icon: menubar.Area { x: 900.0, y: 1000.0, w: 20.0, h: 20.0 }, room: menubar.Area { x: 0.0, y: 0.0, w: 1900.0, h: 1000.0 }, scale: 2.0 }
+    let b = menubar.Spot { x: 800.0, y: 900.0 }
+    assert tail_at(p, b, true) == .Some(Tail { x: 110.0, on_top: true }) && tail_at(p, b, false) == .Some(Tail { x: 110.0, on_top: false })
+    assert tail_at(p, menubar.Spot { x: 400.0, y: 900.0 }, true) is .None
+}

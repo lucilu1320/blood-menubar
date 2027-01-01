@@ -20,7 +20,7 @@ Use it for anything you want to see at a glance or reach in one click:
 - **Shortcuts:** links and folders you open every day.
 - **Work in the background:** a build, a backup or a server, with a red pill when something goes wrong.
 
-It can also show a notification, open a window of your own under the icon, or answer a keyboard shortcut from any app.
+It can also draw an icon of your own, show a notification, open a window or a bubble at the icon, or answer a keyboard shortcut from any app.
 
 The package handles the menu bar. Getting the number or doing the work is up to your app.
 
@@ -79,7 +79,7 @@ echo 'export PATH="$HOME/.blood/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
 
 ```sh
 blood new water && cd water
-blood pkg add github:lucilu1320/blood-menubar@v0.7.0 --name menubar --allow-ffi
+blood pkg add github:lucilu1320/blood-menubar@v0.8.0 --name menubar --allow-ffi
 ```
 
 **3. Replace `main.blood`** with the example above, then run it:
@@ -97,6 +97,8 @@ A drop appears in your menu bar. Change the code and run it again to see the dif
 | `bar.title("212 GB")` | Text in the menu bar |
 | `bar.icon("internaldrive")` | Icon in the menu bar, by its [SF Symbols](https://developer.apple.com/sf-symbols/) name |
 | `bar.icon("bolt", color: .Red)` | The same in color: `.Red`, `.Orange`, `.Yellow`, `.Green`, `.Blue` or `.Purple` |
+| `bar.picture(pixels)` | [An icon of your own](#an-icon-of-your-own), in its own colors |
+| `bar.shape(pixels)` | The same in black or white to suit the menu bar, or in a color |
 | `bar.pill(.Red)` | A pill around the icon and text, for when something needs attention |
 | `if bar.item("Refresh") { .. }` | A row to click |
 | `bar.menu("Size") { mut bar => .. }` | A row that opens another menu |
@@ -115,6 +117,35 @@ A drop appears in your menu bar. Change the code and run it again to see the dif
 `item`, `menu` and `link` also take `ticked: true`, `enabled: false`, `icon: "bolt"` and `key: "r"` (for ⌘R).
 
 `key` works while the menu is open. On Windows and Linux you press the letter on its own, and it's underlined in the row.
+
+## An icon of your own
+
+`bar.picture` takes a square of pixels, with four bytes for each: red, green, blue, and how solid it is. You can draw them in code, and change them whenever you like:
+
+```blood
+bar.picture(if late { worried } else { happy })
+```
+
+To use a PNG file, decode it with Blood's `image` package, added with `blood pkg add image`:
+
+```blood
+pub fn main() fails { std.sys.IoError, image.Error } {
+    provide { menubar.Host, std.sys.Host } {
+        let icon: Vec<u8> = []
+        image.decode_into(std.sys.Fs.read("icon.png")?, image.Caps {}, mut icon)?
+        menubar.run { mut bar =>
+            bar.picture(icon)
+            bar.quit("Quit")
+        }
+    }
+}
+```
+
+The file is read each time the app starts, so ship it with your app and give its full path.
+
+- **Any size works,** as long as it's square. Icons are small, so 64 by 64 is plenty.
+- **A plain black or white icon should be a `bar.shape`.** It uses only how solid each pixel is, and takes the color that suits the menu bar. `bar.shape(pixels, color: .Red)` makes it red.
+- **On Linux nothing says whether the panel is light or dark.** A shape is white on GNOME and grey elsewhere.
 
 ## Notifications
 
@@ -186,6 +217,20 @@ Keep a `menubar.Panel` with your app's state. It remembers whether the window is
 - **Clicks arrive through a file descriptor,** so pass `tray.fd()` to `shell.fd`, as Focus does.
 - **On GNOME a click on the icon always opens the menu,** so add a row that opens the window too.
 - **On Wayland the desktop decides where the window goes.**
+
+### A bubble that points at the icon
+
+<img src="docs/blink.png" width="464" alt="The Blink example on Windows: a dark bubble above the taskbar that says Look out of the window, pointing at a closed eye">
+
+*This is [Blink](examples/blink/main.blood). Its eye closes slowly, and every 20 minutes the bubble asks you to look out of the window for 20 seconds.*
+
+Use `ui`'s `.OverlayHud` window for this. It's see-through, stays on top and never takes the keyboard, so nobody's typing is interrupted. Open it with `s.bubble.open = true`, and place it as above.
+
+`tray.icon_at()` tells you where to point:
+
+- `icon` is the icon's rectangle, and `room` is the part of the screen that the menu bar, Dock or taskbar leaves free.
+- `scale` is how many pixels there are to a point on that screen.
+- It's `None` on Linux, where desktops don't say, so Blink sends a notification there.
 
 `ui` is new and changes often. On Linux it also needs [a few libraries](https://github.com/anomalyco/blood/tree/dev/pkg/ui#readme).
 
@@ -293,16 +338,16 @@ ICON=examples/freespace/icon.png sh app.sh freespace.main "Free Space" org.examp
 open "Free Space.app"
 ```
 
-**Focus** is a project of its own, because it needs Blood's `ui` package:
+**Focus** and **Blink** are projects of their own, because they need Blood's `ui` package:
 
 ```sh
-cd examples/focus
+cd examples/focus # or examples/blink
 blood pkg lock && blood run
 ```
 
 ## Updating
 
-Versions 0.6 and 0.7 change nothing in apps that already work. From 0.3, change `menubar.Mac` to `menubar.Host`.
+Versions 0.6 to 0.8 change nothing in apps that already work. From 0.3, change `menubar.Mac` to `menubar.Host`.
 
 ## License
 
