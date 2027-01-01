@@ -220,7 +220,7 @@ Keep a `menubar.Panel` with your app's state. It remembers whether the window is
 
 ### A bubble that points at the icon
 
-<img src="docs/blink.png" width="464" alt="The Blink example on Windows: a dark bubble above the taskbar that says Look out of the window, pointing at a closed eye">
+<img src="docs/blink.png" width="320" alt="The Blink example on Windows: a dark bubble above the taskbar that says Look out of the window, pointing at a closed eye">
 
 *This is [Blink](examples/blink/main.blood). Its eye closes slowly, and every 20 minutes the bubble asks you to look out of the window for 20 seconds.*
 
