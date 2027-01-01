@@ -64,3 +64,20 @@ test "Windows gives a shortcut to one asker, and its press is kept until it's re
         close_win(mut two)
     }
 }
+
+test "Windows makes an icon of any picture, and counts places from the corner of a screen" {
+    let screen = Box4 { left: 1920, top: 0, right: 4480, bottom: 1440 }
+    assert in_points(Box4 { left: 2070, top: 1392, right: 2106, bottom: 1440 }, screen, 1.5) == Area { x: 2020.0, y: 928.0, w: 24.0, h: 32.0 }
+    if !(std.os.target() is .Windows) { return }
+    provide { Win } {
+        for v in [0u8, 128, 255] {
+            let px: Vec<u8> = Vec.filled(32 * 32 * 4, v)
+            let icon = icon_of(look({ mut b => b.picture(px) }))
+            assert icon != 0 && Win.drop_icon(icon) != 0
+        }
+        // No icon has been shown, so it has no place.
+        let t = open_win()
+        assert place_win(t) is .None
+        close_win(mut t)
+    }
+}

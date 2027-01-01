@@ -118,3 +118,20 @@ test "the portal's answers open a session, and only its own presses count" {
         assert (try hear_portal(mut t, from_portal("Activated", PORTAL_PATH, GLOBAL_KEYS, []))).is_err()
     }
 }
+
+test "the desktop gets the app's own picture, with how solid each pixel is first" {
+    let dot: Vec<u8> = []
+    for _ in 0..4 { for v in [10u8, 20, 30, 200] { dot.push(v) } }
+    let bar = look { mut b => b.icon("bell"); b.picture(dot) }
+    let b: Vec<u8> = []
+    assert put_item(mut b, bar, "app", Desk {}, "IconPixmap")
+    // Two sizes, 22 and 44, each with its width, height and length before it.
+    assert b.len() > (22 * 22 + 44 * 44) * 4 && b[b.len() - 4..].to_vec() == [200, 10, 20, 30]
+    let name: Vec<u8> = []
+    let none: Vec<u8> = []
+    any_text(mut none, "")
+    assert put_item(mut name, bar, "app", Desk {}, "IconName") && name == none
+    let shape = look { mut b => b.shape(dot) }
+    assert own_picture(shape, 2, Desk { gnome: true })[..4].to_vec() == [200, 255, 255, 255]
+    assert own_picture(shape, 2, Desk { kde: true })[..4].to_vec() == [200, 128, 128, 128]
+}

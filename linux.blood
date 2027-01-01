@@ -76,7 +76,7 @@ priv struct Desktop {
 
 /// What the pictures and ticks depend on besides the app itself.
 @derive(Copy)
-priv struct Desk { kde: bool = false, at_login: bool = false }
+priv struct Desk { kde: bool = false, gnome: bool = false, at_login: bool = false }
 
 /// KDE's own name for an SF Symbol, where the usual name has no picture or the wrong one.
 priv fn kde_icon(name: str) -> str {
@@ -160,15 +160,25 @@ priv fn swatch(color: Color, side: u64) -> Vec<u8> {
     out
 }
 
+/// The app's own picture, with how solid a pixel is moved to the front. Nothing says if the panel is light
+/// or dark. GNOME's is dark, and grey shows on both.
+priv fn own_picture(bar: Bar, side: u64, desk: Desk) -> Vec<u8> {
+    let px = icon_pixels(bar, side, if desk.gnome { (255, 255, 255) } else { (128, 128, 128) })
+    let out: Vec<u8> = Vec.with_capacity(px.len())
+    for i in 0..side * side { for k in [3u64, 0, 1, 2] { out.push(px[i * 4 + k]) } }
+    out
+}
+
 /// The desktop colors its own icons, so an alert is shown as a square in that color.
-priv fn put_pictures(mut b: Vec<u8>, color: Option<Color>) {
+priv fn put_pictures(mut b: Vec<u8>, bar: Bar, desk: Desk) {
+    let color = alert(bar)
     put_list(mut b, 8) { mut b =>
-        if color is .Some(c) {
+        if color is .Some(_) || !bar.picture.is_empty() {
             for side in [22u64, 44] {
                 pad(mut b, 8)
                 put_u32(mut b, side.to_u32())
                 put_u32(mut b, side.to_u32())
-                let px = swatch(c, side)
+                let px = if bar.picture.is_empty() { swatch(color ?? .Auto, side) } else { own_picture(bar, side, desk) }
                 put_u32(mut b, px.len().to_u32())
                 b.append_copy(px)
             }
@@ -182,7 +192,7 @@ priv fn item_settings() -> Vec<str> {
 
 /// One setting of the icon. Answers `false` if there is no such setting.
 priv fn put_item(mut b: Vec<u8>, bar: Bar, app: str, desk: Desk, name: str) -> bool {
-    let color = alert(bar)
+    let named = alert(bar) is .None && bar.picture.is_empty()
     let title = if bar.title.is_empty() { app } else { bar.title }
     match name {
         "Category" => any_text(mut b, "ApplicationStatus")
@@ -190,8 +200,8 @@ priv fn put_item(mut b: Vec<u8>, bar: Bar, app: str, desk: Desk, name: str) -> b
         "Title" => any_text(mut b, title)
         "Status" => any_text(mut b, "Active")
         "WindowId" => any_number(mut b, 0)
-        "IconName" => any_text(mut b, if color is .None { theme_icon(bar.icon, desk) } else { "" })
-        "IconPixmap" => { put_sig(mut b, "a(iiay)"); put_pictures(mut b, color) }
+        "IconName" => any_text(mut b, if named { theme_icon(bar.icon, desk) } else { "" })
+        "IconPixmap" => { put_sig(mut b, "a(iiay)"); put_pictures(mut b, bar, desk) }
         "ItemIsMenu" => any_flag(mut b, !bar.takes_clicks)
         "Menu" => { put_sig(mut b, "o"); put_str(mut b, "/MenuBar") }
         // Ubuntu shows this beside the icon.
@@ -200,7 +210,7 @@ priv fn put_item(mut b: Vec<u8>, bar: Bar, app: str, desk: Desk, name: str) -> b
             put_sig(mut b, "(sa(iiay)ss)")
             pad(mut b, 8)
             put_str(mut b, "")
-            put_pictures(mut b, .None)
+            put_list(mut b, 8) { _ => }
             put_str(mut b, title)
             put_str(mut b, notes(bar))
         }
@@ -485,7 +495,7 @@ priv fn answer(mut t: Desktop, m: Message, bar: Bar) -> Vec<u32> needs { Linux }
     let known = true
     let on_menu = h.path == "/MenuBar"
     let numbers = number_rows(mut t.rows, bar.rows)
-    let desk = Desk { kde: is_kde(), at_login: starts_at_login_linux() }
+    let desk = Desk { kde: is_desktop("KDE"), gnome: is_desktop("GNOME"), at_login: starts_at_login_linux() }
     match h.member {
         "Get" => {
             let _ = get_str(m.body, mut at)?
@@ -568,7 +578,7 @@ priv fn notify_linux(mut t: Desktop, n: Notice, icon: str) needs { Linux } {
     let body: Vec<u8> = []
     put_str(mut body, t.app)
     put_u32(mut body, 0)
-    put_str(mut body, theme_icon(icon, Desk { kde: is_kde() }))
+    put_str(mut body, theme_icon(icon, Desk { kde: is_desktop("KDE") }))
     put_str(mut body, n.title)
     // Desktops read tags such as <b> in the text.
     put_str(mut body, n.text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
@@ -578,7 +588,7 @@ priv fn notify_linux(mut t: Desktop, n: Notice, icon: str) needs { Linux } {
     post(mut t, Head { to: "org.freedesktop.Notifications", path: "/org/freedesktop/Notifications", of: "org.freedesktop.Notifications", member: "Notify", sig: "susssasa{sv}i" }, body)
 }
 
-priv fn is_kde() -> bool needs { Linux } { setting(c"XDG_CURRENT_DESKTOP").contains("KDE") }
+priv fn is_desktop(name: str) -> bool needs { Linux } { setting(c"XDG_CURRENT_DESKTOP").contains(name) }
 
 /// Connects to the desktop. Without one, `fd` stays negative.
 priv fn open_linux() -> Desktop needs { Linux } {

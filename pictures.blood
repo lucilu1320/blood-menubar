@@ -1,0 +1,88 @@
+/// Icons of your own, from pixels.
+namespace menubar
+
+/// Shows a picture of your own as the icon, in its own colors. `pixels` is a square, from its top left,
+/// with four bytes for each pixel: red, green, blue, and how solid it is. 64 by 64 is plenty, and it's
+/// made to fit. Anything that isn't square ends the app. It takes the place of `icon`.
+pub fn Bar.picture(mut b: Bar, pixels: [u8]) {
+    assert side_of(pixels) is .Some(_)
+    b.picture = pixels.to_vec()
+    b.shape = .None
+}
+
+/// Like `picture`, but uses only how solid each pixel is. It's black or white to suit the menu bar, or
+/// in a color to call for attention.
+pub fn Bar.shape(mut b: Bar, pixels: [u8], look: IconLook = IconLook {}) {
+    b.picture(pixels)
+    b.shape = .Some(look.color)
+}
+
+/// How many pixels wide and high a square is.
+priv fn side_of(pixels: [u8]) -> Option<u64> {
+    let side: u64 = 0
+    while side * side * 4 < pixels.len() { side += 1 }
+    if side * side * 4 == pixels.len() { .Some(side) } else { .None }
+}
+
+/// `pixels` made `side` wide and high, each the average of the part of the picture it covers.
+priv fn fitted(pixels: [u8], side: u64) -> Vec<u8> {
+    let from = side_of(pixels) ?? 0
+    if from == side || from == 0 { return pixels.to_vec() }
+    let out: Vec<u8> = Vec.with_capacity(side * side * 4)
+    for y in 0..side {
+        for x in 0..side {
+            let sum = [0u64; 4]
+            // Measured in steps that divide both pictures, `side` to an old pixel and `from` to a new one.
+            for i in y * from / side..((y + 1) * from + side - 1) / side {
+                let high = shared(i * side, side, y * from, from)
+                for j in x * from / side..((x + 1) * from + side - 1) / side {
+                    let at = (i * from + j) * 4
+                    let solid = pixels[at + 3].to_u64() * high * shared(j * side, side, x * from, from)
+                    // A see-through pixel's color must not show at the edges.
+                    for k in 0..3u64 { sum[k] += pixels[at + k].to_u64() * solid }
+                    sum[3] += solid
+                }
+            }
+            for k in 0..3u64 { out.push(if sum[3] == 0 { 0 } else { ((sum[k] + sum[3] / 2) / sum[3]).to_u8() }) }
+            out.push(((sum[3] + from * from / 2) / (from * from)).to_u8())
+        }
+    }
+    out
+}
+
+/// How much of the `a_size` from `a` and the `b_size` from `b` is in both.
+priv fn shared(a: u64, a_size: u64, b: u64, b_size: u64) -> u64 {
+    let start = std.num.max(a, b)
+    let end = std.num.min(a + a_size, b + b_size)
+    if end > start { end - start } else { 0 }
+}
+
+/// The picture in `bar` at the size of an icon, in its final colors and on its pill. `auto` is the color
+/// that suits the bar it goes in.
+priv fn icon_pixels(bar: Bar, side: u64, auto: (u64, u64, u64)) -> Vec<u8> {
+    let .Some(pill) = bar.pill else { return in_color(fitted(bar.picture, side), bar.shape, auto) }
+    // A pill needs room around what's in it.
+    let inner = side * 3 / 4
+    let edge = (side - inner) / 2
+    let (r, g, b) = if pill == .Auto { auto } else { rgb(pill, false) }
+    let picture = in_color(fitted(bar.picture, inner), bar.shape, if is_pale((r, g, b)) { (0, 0, 0) } else { (255, 255, 255) })
+    let out: Vec<u8> = Vec.with_capacity(side * side * 4)
+    for i in 0..side * side {
+        let x = i % side
+        let y = i / side
+        let inside = x >= edge && y >= edge && x < edge + inner && y < edge + inner
+        let at = if inside { ((y - edge) * inner + x - edge) * 4 } else { 0 }
+        let solid = if inside { picture[at + 3].to_u64() } else { 0 }
+        for (k, paper) in [(0u64, r), (1, g), (2, b)] { out.push(mix(paper, if inside { picture[at + k].to_u64() } else { 0 }, solid)) }
+        out.push((tile(x, y, side) * 255 / 16).to_u8())
+    }
+    out
+}
+
+/// `pixels` all in one color, if it's a shape.
+priv fn in_color(move pixels: Vec<u8>, shape: Option<Color>, auto: (u64, u64, u64)) -> Vec<u8> {
+    let .Some(c) = shape else { return pixels }
+    let (r, g, b) = if c == .Auto { auto } else { rgb(c, false) }
+    for i in 0..pixels.len() / 4 { for (k, v) in [(0u64, r), (1, g), (2, b)] { pixels[i * 4 + k] = v.to_u8() } }
+    pixels
+}

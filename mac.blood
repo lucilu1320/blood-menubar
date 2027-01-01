@@ -45,6 +45,7 @@ pub extern service Mac {
     @objc("window") priv fn window(view: Obj) -> Option<Obj>
     @objc("screen") priv fn screen(window: Obj) -> Option<Obj>
     @objc("visibleFrame") priv fn usable(screen: Obj) -> Rect
+    @objc("backingScaleFactor") priv fn scale(screen: Obj) -> f64
     @objc("setImagePosition:") priv fn set_image_position(button: Obj, position: u64)
     @objc_class("NSFont") priv fn font_class() -> Obj
     @objc("monospacedDigitSystemFontOfSize:weight:") priv fn digit_font(c: Obj, size: f64, weight: f64) -> Obj
@@ -57,6 +58,14 @@ pub extern service Mac {
     @objc("processName") priv fn process_name(p: Obj) -> Obj
     @objc_class("NSImage") priv fn image_class() -> Obj
     @objc("imageWithSystemSymbolName:accessibilityDescription:") priv fn symbol(c: Obj, name: Obj, label: Obj) -> Option<Obj>
+    priv fn data_of(owner: u64, @ptr bytes: [u8], count: i64) -> Option<Obj> = "CFDataCreate"
+    priv fn source_of(data: Obj) -> Option<Obj> = "CGDataProviderCreateWithCFData"
+    @objc_class("NSColorSpace") priv fn colors_class() -> Obj
+    @objc("sRGBColorSpace") priv fn colors(c: Obj) -> Obj
+    @objc("CGColorSpace") priv fn cg_colors(c: Obj) -> Obj
+    priv fn pixels(w: u64, h: u64, bits: u64, pixel_bits: u64, row: u64, colors: Obj, order: u32, source: Obj, decode: u64, smooth: bool, intent: i32) -> Option<Obj> = "CGImageCreate"
+    @objc("alloc") priv fn alloc(c: Obj) -> Obj
+    @objc("initWithCGImage:size:") priv fn image_of(space: Obj, pixels: Obj, move size: Size) -> Obj
     @objc("setLength:") priv fn set_length(item: Obj, length: f64)
     @objc("fittingSize") priv fn fitting(view: Obj) -> Size
     @objc("frame") priv fn frame(view: Obj) -> Rect
@@ -166,6 +175,27 @@ priv fn text(s: str) -> Obj needs { Mac } {
 priv fn symbol(name: str) -> Option<Obj> needs { Mac } {
     if name.is_empty() { return .None }
     Mac.symbol(Mac.image_class(), text(name), Mac.process_name(Mac.process(Mac.process_class())))
+}
+
+/// How wide and high a picture is in the menu bar.
+priv const PICTURE: f64 = 18.0
+
+/// The picture in `bar`, to be released.
+priv fn picture_mac(bar: Bar) -> Option<Obj> needs { Mac } {
+    if bar.picture.is_empty() { return .None }
+    // macOS makes the picture fit, and finds the color for `Auto`.
+    let bytes = in_color(bar.picture.clone(), bar.shape, (0, 0, 0))
+    let side = side_of(bytes) ?? 0
+    let .Some(data) = Mac.data_of(0, bytes.view_of(), bytes.len().to_i64()) else { return .None }
+    defer Mac.release(data)
+    let .Some(source) = Mac.source_of(data) else { return .None }
+    defer Mac.release(source)
+    // 3 says that how solid a pixel is comes last.
+    let .Some(pixels) = Mac.pixels(side, side, 8, 32, side * 4, Mac.cg_colors(Mac.colors(Mac.colors_class())), 3, source, 0, true, 0) else { return .None }
+    defer Mac.release(pixels)
+    let image = Mac.image_of(Mac.alloc(Mac.image_class()), pixels, Size { w: PICTURE, h: PICTURE })
+    Mac.set_template(image, bar.shape == .Some(Color.Auto))
+    .Some(image)
 }
 
 /// `image` in `color`, instead of the black or white of the menu bar.
@@ -292,7 +322,9 @@ priv const LET_GO: i16 = 9
 /// Shows `bar` in the menu bar.
 priv fn show(bar: Bar, t: MacTray) needs { Mac } {
     let button = Mac.button(t.item)
-    let image = symbol(bar.icon).map { move i => colored(i, bar.color) }
+    let own = picture_mac(bar)
+    defer { if own is .Some(o) { Mac.release(o) } }
+    let image = if own is .Some(_) { own } else { symbol(bar.icon).map { move i => colored(i, bar.color) } }
     // With nothing to show the item would be invisible, so a mistyped icon shows its name.
     let title = if bar.title.is_empty() && image is .None { bar.icon } else { bar.title }
     Mac.set_image(button, image)
@@ -396,25 +428,15 @@ priv fn open_url_mac(url: str) needs { Mac } {
     if Mac.url(Mac.url_class(), text(url)) is .Some(u) { let _ = Mac.open_url(Mac.workspace(Mac.workspace_class()), u) }
 }
 
-/// The space between the menu bar and a window under it.
-priv const GAP: f64 = 6.0
-
-priv fn spot_mac(t: MacTray, w: f32, h: f32) -> Option<Spot> needs { Mac } {
+priv fn place_mac(t: MacTray) -> Option<IconPlace> needs { Mac } {
     let pool = Mac.pool_push()
     defer Mac.pool_pop(pool)
     let .Some(window) = Mac.window(Mac.button(t.item)) else { return .None }
     let .Some(screen) = Mac.screen(window) else { return .None }
-    let at = Mac.frame(window)
-    let room = Mac.usable(screen)
-    .Some(Spot { x: centered(at.x + at.w / 2.0, w.to_f64(), room.x, room.w).to_f32(), y: (at.y - GAP - h.to_f64()).to_f32() })
+    .Some(IconPlace { icon: area(Mac.frame(window)), room: area(Mac.usable(screen)), scale: Mac.scale(screen).to_f32() })
 }
 
-/// Where something `size` wide starts to have `middle` at its middle, moved to stay inside `room`.
-priv fn centered(middle: f64, size: f64, start: f64, room: f64) -> f64 {
-    let most = start + room - size - GAP
-    let at = if middle - size / 2.0 > most { most } else { middle - size / 2.0 }
-    if at < start + GAP { start + GAP } else { at }
-}
+priv fn area(r: Rect) -> Area { Area { x: r.x.to_f32(), y: r.y.to_f32(), w: r.w.to_f32(), h: r.h.to_f32() } }
 
 /// Waits for the next event for up to `left` nanoseconds and passes it on.
 priv fn sleep_mac(left: Option<u64>) needs { Mac } {

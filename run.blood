@@ -21,6 +21,31 @@ priv struct Held { keys: str, held: u64 }
 @derive(Copy, Eq, Show)
 pub struct Spot { pub x: f32, pub y: f32 }
 
+/// A rectangle on the screen, in points.
+@derive(Copy, Eq, Show)
+pub struct Area { pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
+
+/// Where the icon is on its screen. Places count as in `ui`, so `y` grows upwards on a Mac and downwards
+/// on Windows.
+@derive(Copy, Eq, Show)
+pub struct IconPlace {
+    pub icon: Area
+    /// The part of the screen that the menu bar, Dock or taskbar leaves free.
+    pub room: Area
+    /// How many pixels there are to a point.
+    pub scale: f32
+}
+
+/// The space between the menu bar or taskbar and a window beside it.
+priv const GAP: f32 = 6.0
+
+/// Where something `size` wide starts to have `middle` at its middle, moved to stay inside `room`.
+priv fn centered(middle: f32, size: f32, start: f32, room: f32) -> f32 {
+    let most = start + room - size - GAP
+    let at = if middle - size / 2.0 > most { most } else { middle - size / 2.0 }
+    if at < start + GAP { start + GAP } else { at }
+}
+
 /// How long an unchanged icon and menu stay as they are before they're made again.
 priv const REFRESH_NS: u64 = 5_000_000_000
 
@@ -114,9 +139,21 @@ pub fn Tray.place(t: Tray, mut p: Panel, w: f32, h: f32) needs { Mac, Win } {
     if !p.open || p.placed { return }
     p.placed = true
     p.at = match std.os.target() {
-        .MacOs => spot_mac(t.mac, w, h)
-        .Windows => spot_win(t.win, w, h)
+        .MacOs => place_mac(t.mac).map { move p => Spot { x: centered(p.icon.x + p.icon.w / 2.0, w, p.room.x, p.room.w), y: p.icon.y - GAP - h } }
+        // Beside the taskbar, whichever side it's on.
+        .Windows => place_win(t.win).map { move p => Spot { x: centered(p.icon.x + p.icon.w / 2.0, w, p.room.x, p.room.w), y: centered(p.icon.y + p.icon.h / 2.0, h, p.room.y, p.room.h) } }
         _ => spot_linux(t.linux, w, h)
+    }
+}
+
+/// Where the icon is now, for a window of your own that points at it. `None` on Linux, where desktops
+/// don't say, and on a Mac until the icon has appeared. If Windows has put the icon behind its arrow,
+/// it's the arrow's place.
+pub fn Tray.icon_at(t: Tray) -> Option<IconPlace> needs { Mac, Win } {
+    match std.os.target() {
+        .MacOs => place_mac(t.mac)
+        .Windows => place_win(t.win)
+        _ => .None
     }
 }
 

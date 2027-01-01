@@ -51,6 +51,9 @@ pub struct Bar {
     pub title: str
     pub icon: str
     pub color: Color
+    /// An icon of your own, and its color if only its shape counts.
+    pub picture: Vec<u8> = []
+    pub shape: Option<Color> = .None
     pub pill: Option<Color>
     pub rows: Vec<Row>
     pub running: bool
@@ -72,7 +75,7 @@ priv fn new_bar(move hit: Option<Hit>) -> Bar {
 
 /// Whether `a` and `b` show the same thing.
 fn Bar.looks_like(a: Bar, b: Bar) -> bool {
-    a.title == b.title && a.icon == b.icon && a.color == b.color && a.pill == b.pill && a.takes_clicks == b.takes_clicks && a.rows == b.rows
+    a.title == b.title && a.icon == b.icon && a.color == b.color && a.picture == b.picture && a.shape == b.shape && a.pill == b.pill && a.takes_clicks == b.takes_clicks && a.rows == b.rows
 }
 
 /// Adds a row and says whether it was clicked.
@@ -207,9 +210,10 @@ pub fn press_icon(draw: (mut Bar) -> () fails E) -> Bar fails E {
 
 /// The bar and its menu as text, for tests.
 pub fn Bar.show(b: Bar) -> str {
-    let color = if b.color == .Auto { "" } else { ", ${b.color}" }
+    let (icon, tone) = if b.picture.is_empty() { (b.icon.clone(), b.color) } else if b.shape is .Some(c) { ("shape", c) } else { ("picture", Color.Auto) }
+    let color = if tone == .Auto { "" } else { ", $tone" }
     let pill = if b.pill is .Some(c) { " [$c pill]" } else { "" }
-    let lines: Vec<str> = ["${if b.icon.is_empty() { "" } else { "(${b.icon}$color) " }}${b.title}$pill"]
+    let lines: Vec<str> = ["${if icon.is_empty() { "" } else { "($icon$color) " }}${b.title}$pill"]
     for r in b.rows {
         let text = match r.kind {
             .Separator => "---"
