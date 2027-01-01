@@ -136,6 +136,7 @@ pub fn Tray.is_shown(t: Tray) -> bool { t.is_connected() && !t.linux.refused }
 /// Works out where `p`, a window of `w` by `h` points, goes, if it has just opened. Call it after
 /// `update`.
 pub fn Tray.place(t: Tray, mut p: Panel, w: f32, h: f32) needs { Mac, Win } {
+    if !p.open { p.placed = false }
     if !p.open || p.placed { return }
     p.placed = true
     p.at = match std.os.target() {

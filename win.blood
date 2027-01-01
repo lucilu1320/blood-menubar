@@ -313,7 +313,9 @@ priv fn new_icon(side: u64, pixels: [u8]) -> u64 needs { Win } {
     // Windows takes a picture with nothing solid in it for one that is all solid, unless the mask hides it.
     let empty = for i in 0..side * side { if pixels[i * 4 + 3] != 0 { break false } } else { true }
     let mask: Vec<u8> = Vec.filled((side + 15) / 16 * 2 * side, if empty { 255 } else { 0 })
-    Win.new_icon(Win.module(0), side.to_i32(), side.to_i32(), 1, 32, mask.view_of(), pixels)
+    // Where the mask hides it, a color other than black would turn what's behind it inside out.
+    let none: Vec<u8> = Vec.filled(if empty { pixels.len() } else { 0 }, 0)
+    Win.new_icon(Win.module(0), side.to_i32(), side.to_i32(), 1, 32, mask.view_of(), if empty { none.view_of() } else { pixels })
 }
 
 priv fn user_number(key: str, name: str) -> u64 needs { Win } {

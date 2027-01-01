@@ -197,3 +197,20 @@ test "the click that closes a panel by taking the keyboard doesn't open it again
     p.toggle()
     assert p.open
 }
+
+test "a window opened from code is placed again each time" {
+    if !(std.os.target() is .Linux) { return }
+    provide { Host } {
+        let t = Tray { bar: new_bar(.None) }
+        t.linux.at = .Some(Spot { x: 900.0, y: 20.0 })
+        let p = Panel { open: true }
+        t.place(mut p, 100.0, 100.0)
+        let first = p.at
+        p.open = false
+        t.place(mut p, 100.0, 100.0)
+        t.linux.at = .Some(Spot { x: 500.0, y: 20.0 })
+        p.open = true
+        t.place(mut p, 100.0, 100.0)
+        assert first is .Some(_) && p.at is .Some(_) && p.at != first
+    }
+}

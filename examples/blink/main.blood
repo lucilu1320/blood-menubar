@@ -37,10 +37,11 @@ fn State.rest(mut s: State) {
     s.bubble = menubar.Panel { open: true }
 }
 
+/// Ends the break, and plans the next one unless it's paused.
 fn State.work(mut s: State) {
     s.end = .None
     s.bubble.open = false
-    s.due = .Some(s.now + WORK)
+    if s.due is .Some(_) { s.due = .Some(s.now + WORK) }
 }
 
 /// Moves on to `now`, in nanoseconds.
@@ -99,11 +100,11 @@ fn draw(mut bar: menubar.Bar, mut s: State) {
     bar.shape(eye(s.open()))
     match s.due {
         _ if s.end is .Some(_) => bar.note("Look out of the window")
-        .Some(due) => { let left = (due - std.num.min(s.now, due)) / (60 * SECOND) + 1; bar.note("Next break in $left min") }
+        .Some(due) => { let left = (due - std.num.min(s.now, due) + 60 * SECOND - 1) / (60 * SECOND); bar.note("Next break in $left min") }
         .None => bar.note("Paused")
     }
     if bar.item("Take a Break Now", enabled: s.end is .None) { s.rest() }
-    if bar.item("Pause", ticked: s.due is .None) { if s.due is .None { s.work() } else { s.work(); s.due = .None } }
+    if bar.item("Pause", ticked: s.due is .None) { s.due = if s.due is .None { .Some(s.now + WORK) } else { .None } }
     bar.separator()
     bar.login("Start at Login")
     bar.quit("Quit Blink")
@@ -217,6 +218,18 @@ test "the eye closes over 20 minutes, then the bubble shows for 20 seconds" {
     assert s.bubble.open && s.seconds() == 1
     s.tick(WORK + REST)
     assert !s.bubble.open && s.open() == 1.0
+}
+
+test "a break leaves it paused, and the time to the next one starts at 20 minutes" {
+    let s = State {}
+    assert menubar.look({ mut b => draw(mut b, mut s) }).rows[0].text == "Next break in 20 min"
+    let _ = menubar.press("Pause") { mut b => draw(mut b, mut s) }
+    let _ = menubar.press("Take a Break Now") { mut b => draw(mut b, mut s) }
+    assert s.bubble.open
+    s.tick(REST)
+    assert !s.bubble.open && s.due is .None
+    s.tick(WORK * 3)
+    assert !s.bubble.open
 }
 
 test "the bubble stays while the mouse is on it" {
