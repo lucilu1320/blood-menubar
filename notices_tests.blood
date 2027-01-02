@@ -1,0 +1,128 @@
+namespace menubar
+
+/// Four pixels of one color.
+priv fn face() -> Vec<u8> {
+    let out: Vec<u8> = []
+    for _ in 0..4u64 { for v in [10u8, 20, 30, 255] { out.push(v) } }
+    out
+}
+
+test "a click on a notification is answered once, by its title" {
+    let opened: Vec<str> = []
+    let bar = press_notice("Low") { mut bar =>
+        bar.notify("Low", "2 GB left")
+        if bar.notice_clicked("Hot") { opened.push("Hot") }
+        if bar.notice_clicked("Low") { opened.push("Low") }
+        if bar.notice_clicked("Low") { opened.push("again") }
+    }
+    assert opened == ["Low"] && bar.answers == ["Hot", "Low", "Low"]
+}
+
+test "a click still counts when the notification no longer applies" {
+    let opened = false
+    let _ = press_notice("Low") { mut bar => if bar.notice_clicked("Low") { opened = true } }
+    assert opened
+    assert !look({ mut bar => assert !bar.notice_clicked("Low") }).answers.is_empty()
+}
+
+test "a notification can have a picture" {
+    let bar = look { mut bar => bar.notify("Alice", "See you at 3", face()); bar.notify("Bob") }
+    assert bar.notices[0].picture == face() && bar.notices[1].picture.is_empty()
+}
+
+test "Linux sends the picture, and asks for clicks only if the app wants them" {
+    let plain: Vec<u8> = []
+    put_hints(mut plain, [])
+    assert plain == [0, 0, 0, 0, 0, 0, 0, 0]
+    let b: Vec<u8> = []
+    put_hints(mut b, face())
+    let at: u64 = 8
+    assert get_str(b, mut at)? == "image-data" && get_sig(b, mut at)? == "(iiibiiay)"
+    skip_to(mut at, 8)
+    // Width, height, bytes in a row, see-through or not, bits in a color, colors in a pixel, and the length.
+    for want in [2u32, 2, 8, 1, 8, 4, 16] { assert get_u32(b, mut at)? == want }
+    assert b.view_of()[at..].to_vec() == face()
+    let asks: Vec<u8> = []
+    put_actions(mut asks, true)
+    at = 4
+    assert get_str(asks, mut at)? == "default" && get_str(asks, mut at)? == "Open"
+    let none: Vec<u8> = []
+    put_actions(mut none, false)
+    assert none == [0, 0, 0, 0]
+}
+
+priv fn about_notice(kind: u8, member: str, reply: u32, numbers: [u32], word: str) -> Message {
+    let body: Vec<u8> = []
+    for n in numbers { put_u32(mut body, n) }
+    if !word.is_empty() { put_str(mut body, word) }
+    Message { head: Head { kind, member: member.clone(), of: if kind == SIGNAL { NOTICES.clone() } else { "" }, reply }, body }
+}
+
+test "Linux finds the notification that was clicked by the number the desktop gave it" {
+    let t = Desktop { notes: [Sent { asked: 5, title: "Low" }, Sent { asked: 6, title: "Hot" }] }
+    assert hear_notice(mut t, about_notice(REPLY, "", 6, [41], ""))? is .None && hear_notice(mut t, about_notice(REPLY, "", 5, [40], ""))? is .None
+    // Another program's notification, and a button that isn't ours.
+    assert hear_notice(mut t, about_notice(SIGNAL, "ActionInvoked", 0, [39], "default"))? is .None
+    assert hear_notice(mut t, about_notice(SIGNAL, "ActionInvoked", 0, [41], "other"))? is .None
+    assert hear_notice(mut t, about_notice(SIGNAL, "ActionInvoked", 0, [41], "default"))? == .Some("Hot")
+    // KDE says that it closed first, and then that it was clicked.
+    assert hear_notice(mut t, about_notice(SIGNAL, "NotificationClosed", 0, [40, 2], ""))? is .None
+    assert hear_notice(mut t, about_notice(SIGNAL, "ActionInvoked", 0, [40], "default"))? == .Some("Low")
+    // One the desktop hasn't numbered yet isn't number 0.
+    t.notes.push(Sent { asked: 7, title: "New" })
+    assert hear_notice(mut t, about_notice(SIGNAL, "ActionInvoked", 0, [0], "default"))? is .None
+}
+
+test "numbers from before the desktop's notifications restarted mean nothing" {
+    let t = Desktop { notes: [Sent { asked: 5, id: 1, title: "Low" }, Sent { asked: 6, title: "Hot" }] }
+    for name in [WATCHER, NOTICES] {
+        let body: Vec<u8> = []
+        for s in [name.clone(), ":1.5", ":1.9"] { put_str(mut body, s) }
+        assert hear_notice(mut t, Message { head: Head { kind: SIGNAL, member: "NameOwnerChanged", of: BUS }, body })? is .None
+        assert t.notes.len() == if name == WATCHER { 2 } else { 1 }
+    }
+    assert hear_notice(mut t, about_notice(SIGNAL, "ActionInvoked", 0, [1], "default"))? is .None
+    // The one it was started for gets its number afterwards.
+    assert hear_notice(mut t, about_notice(REPLY, "", 6, [1], ""))? is .None && hear_notice(mut t, about_notice(SIGNAL, "ActionInvoked", 0, [1], "default"))? == .Some("Hot")
+}
+
+extern service Nudge {
+    @objc("userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:") fn click(on: Obj, center: Obj, what: Obj, done: Option<Obj>)
+    @objc("fileExistsAtPath:") fn exists(files: Obj, path: Obj) -> bool
+    @objc("path") fn path(url: Obj) -> Obj
+}
+
+test "a Mac keeps clicks on notifications until they're read, and a picture becomes a file" {
+    if !(std.os.target() is .MacOs) { return }
+    provide { Mac, Nudge } {
+        let pool = Mac.pool_push()
+        defer Mac.pool_pop(pool)
+        let inbox = notice_inbox()
+        defer Mac.release(inbox)
+        Nudge.click(inbox, text("center"), text("one"), .None)
+        Nudge.click(inbox, text("center"), text("two"), .None)
+        assert Mac.count(Mac.all_keys(inbox)) == 2
+        Mac.clear_array(inbox)
+        assert Mac.count(Mac.all_keys(inbox)) == 0
+        let .Some(url) = picture_file(face()) else { fail std.NotFound {} }
+        assert Nudge.exists(Mac.files(Mac.files_class()), Nudge.path(url))
+        assert drop_file(url)
+        assert picture_file([]) is .None
+    }
+}
+
+test "Windows tells a click on a notification from one on the icon" {
+    if !(std.os.target() is .Windows) { return }
+    provide { Win } {
+        let t = open_win()
+        let bar = look { mut bar => let _ = bar.notice_clicked("Low") }
+        assert clicks_win(mut t, bar).is_empty()
+        notify_win(mut t, Notice { title: "Low", text: "2 GB left", picture: face() })
+        assert t.picture != 0
+        let _ = Win.send(t.window, ADD_TICK, 1, NOTE_CLICK)
+        let clicks = clicks_win(mut t, bar)
+        assert clicks.len() == 1 && clicks[0] is .Notice { at: 0 }
+        assert clicks_win(mut t, bar).is_empty()
+        close_win(mut t)
+    }
+}

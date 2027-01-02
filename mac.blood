@@ -24,6 +24,7 @@ pub extern service Mac {
     @objc("sharedApplication") priv fn shared_app(c: Obj) -> Obj
     @objc("setActivationPolicy:") priv fn set_policy(app: Obj, policy: i64) -> bool
     @objc("finishLaunching") priv fn launched(app: Obj)
+    @objc("hide:") priv fn step_back(app: Obj, sender: Option<Obj>)
     @objc("sendEvent:") priv fn send(app: Obj, event: Obj)
     @objc("nextEventMatchingMask:untilDate:inMode:dequeue:")
     priv fn next_event(app: Obj, mask: u64, until: Obj, mode: Obj, dequeue: bool) -> Option<Obj>
@@ -114,6 +115,7 @@ pub extern service Mac {
     @objc("setSubmenu:") priv fn set_submenu(item: Obj, menu: Obj)
     @objc("setTarget:") priv fn set_target(item: Obj, target: Obj)
     @objc("setAction:") priv fn set_action(item: Obj, action: Obj)
+    @objc("addObject:") priv fn add_to(array: Obj, o: Obj)
     @objc("count") priv fn count(array: Obj) -> u64
     @objc("objectAtIndex:") priv fn at(array: Obj, i: u64) -> Obj
     @objc("removeAllObjects") priv fn clear_array(array: Obj)
@@ -134,6 +136,29 @@ pub extern service Mac {
     @objc("addNotificationRequest:withCompletionHandler:") priv fn add_note(notes: Obj, request: Obj, answer: Option<Obj>)
     @objc_class("UNMutableNotificationContent") priv fn note_class() -> Obj
     @objc("setBody:") priv fn set_body(note: Obj, text: Obj)
+    @objc("setAttachments:") priv fn set_files(note: Obj, files: Obj)
+    @objc_class("UNNotificationAttachment") priv fn file_class() -> Obj
+    @objc("attachmentWithIdentifier:URL:options:error:") priv fn file_of(c: Obj, id: Obj, url: Obj, options: Option<Obj>, error: Option<std.ffi.MutPtr<u8>>) -> Option<Obj>
+    priv fn spare_folder() -> Obj = "NSTemporaryDirectory"
+    @objc("globallyUniqueString") priv fn new_name(p: Obj) -> Obj
+    @objc("stringByAppendingString:") priv fn joined(a: Obj, b: Obj) -> Obj
+    @objc("fileURLWithPath:") priv fn file_url(c: Obj, path: Obj) -> Obj
+    @objc("removeItemAtURL:error:") priv fn remove(files: Obj, url: Obj, error: Option<std.ffi.MutPtr<u8>>) -> bool
+    @objc_class("NSFileManager") priv fn files_class() -> Obj
+    @objc("defaultManager") priv fn files(c: Obj) -> Obj
+    priv fn png_at(url: Obj, kind: Obj, count: u64, options: u64) -> Option<Obj> = "CGImageDestinationCreateWithURL"
+    priv fn png_add(png: Obj, pixels: Obj, options: u64) = "CGImageDestinationAddImage"
+    priv fn png_done(png: Obj) -> bool = "CGImageDestinationFinalize"
+    @objc_class("NSMutableDictionary") priv fn table_class() -> Obj
+    @objc("allKeys") priv fn all_keys(table: Obj) -> Obj
+    priv fn class_of(o: Obj) -> Obj = "object_getClass"
+    priv fn code_of(c: Obj, name: Obj) -> Obj = "class_getMethodImplementation"
+    priv fn add_code(c: Obj, name: Obj, code: Obj, types: std.ffi.CStr) -> bool = "class_addMethod"
+    @objc("delegate") priv fn listener(notes: Obj) -> Option<Obj>
+    @objc("setDelegate:") priv fn set_listener(notes: Obj, listener: Option<Obj>)
+    @objc("notification") priv fn notice_of(click: Obj) -> Obj
+    @objc("request") priv fn request_of(notice: Obj) -> Obj
+    @objc("identifier") priv fn id_of(request: Obj) -> Obj
     @objc_class("UNNotificationRequest") priv fn request_class() -> Obj
     @objc("requestWithIdentifier:content:trigger:") priv fn request(c: Obj, id: Obj, note: Obj, when: Option<Obj>) -> Obj
     @objc_class("SMAppService") priv fn service_class() -> Obj
@@ -180,18 +205,22 @@ priv fn symbol(name: str) -> Option<Obj> needs { Mac } {
 /// How wide and high a picture is in the menu bar.
 priv const PICTURE: f64 = 18.0
 
-/// The picture in `bar`, to be released.
-priv fn picture_mac(bar: Bar) -> Option<Obj> needs { Mac } {
-    if bar.picture.is_empty() { return .None }
-    // macOS makes the picture fit, and finds the color for `Auto`.
-    let bytes = in_color(bar.picture.clone(), bar.shape, (0, 0, 0))
+/// A square of pixels as macOS keeps them, to be released.
+priv fn pixels_mac(bytes: Vec<u8>) -> Option<Obj> needs { Mac } {
+    if bytes.is_empty() { return .None }
     let side = side_of(bytes) ?? 0
     let .Some(data) = Mac.data_of(0, bytes.view_of(), bytes.len().to_i64()) else { return .None }
     defer Mac.release(data)
     let .Some(source) = Mac.source_of(data) else { return .None }
     defer Mac.release(source)
     // 3 says that how solid a pixel is comes last.
-    let .Some(pixels) = Mac.pixels(side, side, 8, 32, side * 4, Mac.cg_colors(Mac.colors(Mac.colors_class())), 3, source, 0, true, 0) else { return .None }
+    Mac.pixels(side, side, 8, 32, side * 4, Mac.cg_colors(Mac.colors(Mac.colors_class())), 3, source, 0, true, 0)
+}
+
+/// The picture in `bar`, to be released.
+priv fn picture_mac(bar: Bar) -> Option<Obj> needs { Mac } {
+    // macOS makes the picture fit, and finds the color for `Auto`.
+    let .Some(pixels) = pixels_mac(in_color(bar.picture.clone(), bar.shape, (0, 0, 0))) else { return .None }
     defer Mac.release(pixels)
     let image = Mac.image_of(Mac.alloc(Mac.image_class()), pixels, Size { w: PICTURE, h: PICTURE })
     Mac.set_template(image, bar.shape == .Some(Color.Auto))
@@ -284,8 +313,67 @@ priv fn notify_mac(n: Notice) needs { Mac } {
     defer Mac.release(note)
     Mac.set_title(note, text(n.title))
     Mac.set_body(note, text(n.text))
+    if picture_file(n.picture) is .Some(url) {
+        if Mac.file_of(Mac.file_class(), text("picture"), url, .None, .None) is .Some(f) {
+            let files = Mac.new(Mac.array_class())
+            defer Mac.release(files)
+            Mac.add_to(files, f)
+            Mac.set_files(note, files)
+        } else { let _ = drop_file(url) }
+    }
     // One with the same name takes the place of the last.
     Mac.add_note(notes, Mac.request(Mac.request_class(), text(n.title), note, .None), .None)
+}
+
+/// Saves a square of pixels as a PNG, because macOS only takes pictures from files. It moves the file to
+/// a place of its own once the notification is sent.
+priv fn picture_file(pixels: Vec<u8>) -> Option<Obj> needs { Mac } {
+    let .Some(image) = pixels_mac(pixels) else { return .None }
+    defer Mac.release(image)
+    let name = Mac.joined(Mac.new_name(Mac.process(Mac.process_class())), text(".png"))
+    let url = Mac.file_url(Mac.url_class(), Mac.joined(Mac.spare_folder(), name))
+    let .Some(png) = Mac.png_at(url, text("public.png"), 1, 0) else { return .None }
+    defer Mac.release(png)
+    Mac.png_add(png, image, 0)
+    if Mac.png_done(png) { .Some(url) } else { .None }
+}
+
+priv fn drop_file(url: Obj) -> bool needs { Mac } { Mac.remove(Mac.files(Mac.files_class()), url, .None) }
+
+/// A table that macOS can tell about clicks on notifications. macOS would call
+/// `didReceiveNotificationResponse` with itself and the click. That name is given to the code of
+/// `setObject:forKey:`, which takes its two values in the same places, so clicks queue up as the table's
+/// keys and nothing calls back into Blood.
+priv fn notice_inbox() -> Obj needs { Mac } {
+    let table = Mac.new(Mac.table_class())
+    let class = Mac.class_of(table)
+    // It answers `false` when the class has it already, which is fine.
+    let _ = Mac.add_code(class, Mac.sel(c"userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:"), Mac.code_of(class, Mac.sel(c"setObject:forKey:")), c"v@:@@@?")
+    table
+}
+
+/// Asks for clicks on notifications, unless something else in the program already has.
+priv fn hear_notices_mac(mut t: MacTray) needs { Mac } {
+    if t.notices.raw != 0 || !in_app() { return }
+    t.notices = notice_inbox()
+    let notes = Mac.notes(Mac.notes_class())
+    if Mac.listener(notes) is .None { Mac.set_listener(notes, .Some(t.notices)) }
+}
+
+/// The places in `answers` of the notifications that were clicked.
+priv fn opened_mac(t: MacTray, answers: Vec<str>) -> Vec<u64> needs { Mac } {
+    let out: Vec<u64> = []
+    if t.notices.raw == 0 { return out }
+    let clicks = Mac.all_keys(t.notices)
+    // The click brought this app to the front, where macOS shows none of its notifications. Without a
+    // window to show, go back to the app that was there before.
+    if t.alone && Mac.count(clicks) > 0 { Mac.step_back(Mac.shared_app(Mac.app_class()), .None) }
+    for i in 0..Mac.count(clicks) {
+        let id = Mac.id_of(Mac.request_of(Mac.notice_of(Mac.at(clicks, i))))
+        for at in 0..answers.len() { if Mac.is_same(id, text(answers[at])) { out.push(at); break } }
+    }
+    Mac.clear_array(t.notices)
+    out
 }
 
 priv fn login_status() -> i64 needs { Mac } { Mac.login_status(Mac.login_service(Mac.service_class())) }
@@ -305,6 +393,10 @@ priv struct MacTray {
     rows: Obj = Obj { raw: 0 }
     clicks: Obj = Obj { raw: 0 }
     right_clicks: Obj = Obj { raw: 0 }
+    /// The notifications that were clicked, once the app asks.
+    notices: Obj = Obj { raw: 0 }
+    /// Whether the icon is all there is, without windows.
+    alone: bool = false
     heard: Heard = Heard {}
     /// The shortcuts whose keys are held down.
     down: Vec<u64> = []
@@ -366,6 +458,7 @@ priv fn open_mac() -> MacTray needs { Mac } {
 priv fn close_mac(t: MacTray) needs { Mac } {
     Mac.remove_item(Mac.system_bar(Mac.bar_class()), t.item)
     for o in [t.item, t.pill, t.menu, t.rows, t.clicks, t.right_clicks] { Mac.release(o) }
+    if t.notices.raw != 0 { Mac.release(t.notices) }
 }
 
 /// The number of the key that types `name`. Letters move about between keyboards, so look for them.
@@ -419,6 +512,7 @@ priv fn clicks_mac(mut t: MacTray, bar: Bar) -> Vec<Click> needs { Mac } {
     Mac.clear_array(t.right_clicks)
     if Mac.count(t.rows) > 0 { out.push(.Row { at: Mac.tag(Mac.at(t.rows, 0)).to_u64() }) }
     if Mac.count(t.clicks) > 0 { out.push(.Icon) }
+    for at in opened_mac(t, bar.answers) { out.push(.Notice { at }) }
     Mac.clear_array(t.rows)
     Mac.clear_array(t.clicks)
     out

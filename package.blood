@@ -5,7 +5,7 @@ Package {
     ffi: Ffi {
         symbols: [
             "objc_autoreleasePoolPush", "objc_autoreleasePoolPop", "objc_retain", "objc_release", "sel_registerName",
-            "NSApplication", "sharedApplication", "setActivationPolicy:", "finishLaunching", "sendEvent:",
+            "NSApplication", "sharedApplication", "setActivationPolicy:", "finishLaunching", "hide:", "sendEvent:",
             "nextEventMatchingMask:untilDate:inMode:dequeue:", "NSDate", "distantFuture", "dateWithTimeIntervalSinceNow:",
             "NSStatusBar", "systemStatusBar", "statusItemWithLength:", "button", "setMenu:", "removeStatusItem:", "sendActionOn:", "performClick:", "NSClickGestureRecognizer", "setButtonMask:", "addGestureRecognizer:", "window", "screen", "visibleFrame", "backingScaleFactor", "setImagePosition:",
             "NSFont", "monospacedDigitSystemFontOfSize:weight:", "setFont:",
@@ -22,7 +22,8 @@ Package {
             "NSWorkspace", "sharedWorkspace", "openURL:", "NSURL", "URLWithString:",
             "NSBundle", "mainBundle", "bundleIdentifier",
             "UNUserNotificationCenter", "currentNotificationCenter", "requestAuthorizationWithOptions:completionHandler:", "addNotificationRequest:withCompletionHandler:",
-            "UNMutableNotificationContent", "setBody:", "UNNotificationRequest", "requestWithIdentifier:content:trigger:",
+            "UNMutableNotificationContent", "setBody:", "setAttachments:", "UNNotificationAttachment", "attachmentWithIdentifier:URL:options:error:", "NSTemporaryDirectory", "globallyUniqueString", "stringByAppendingString:", "fileURLWithPath:", "removeItemAtURL:error:", "NSFileManager", "defaultManager", "CGImageDestinationCreateWithURL", "CGImageDestinationAddImage", "CGImageDestinationFinalize",
+            "NSMutableDictionary", "allKeys", "addObject:", "object_getClass", "class_getMethodImplementation", "class_addMethod", "delegate", "setDelegate:", "notification", "request", "identifier", "UNNotificationRequest", "requestWithIdentifier:content:trigger:",
             "SMAppService", "mainAppService", "status", "registerAndReturnError:", "unregisterAndReturnError:", "openSystemSettingsLoginItems",
             "RegisterEventHotKey", "UnregisterEventHotKey", "GetApplicationEventTarget", "currentEvent", "type", "subtype", "data1", "timestamp",
             "CGEventCreateKeyboardEvent", "NSEvent", "eventWithCGEvent:", "charactersIgnoringModifiers", "isEqualToString:",
@@ -36,8 +37,10 @@ Package {
             "socket", "connect", "send", "recv", "poll", "close", "getuid", "getpid", "getenv", "readlink", "access", "mkdir", "creat", "write", "unlink",
             // Read back by mac_tests.blood.
             "numberOfItems", "itemAtIndex:", "title", "state", "isEnabled", "isSeparatorItem", "isTemplate", "size", "isHidden", "cornerRadius", "submenu", "performActionForItemAtIndex:",
+            // And by notices_tests.blood.
+            "userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:", "fileExistsAtPath:", "path",
         ]
-        macos: Link { frameworks: ["AppKit", "QuartzCore", "ServiceManagement", "UserNotifications", "Carbon", "CoreFoundation", "CoreGraphics"] }
+        macos: Link { frameworks: ["AppKit", "QuartzCore", "ServiceManagement", "UserNotifications", "Carbon", "CoreFoundation", "CoreGraphics", "ImageIO", "Foundation"] }
         windows: Link { libs: ["user32", "gdi32", "shell32", "comctl32", "advapi32", "kernel32", "shcore"] }
     }
 }

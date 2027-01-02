@@ -107,7 +107,8 @@ A drop appears in your menu bar. Change the code and run it again to see the dif
 | `bar.note("Updated just now")` | Small text that can't be clicked |
 | `bar.separator()` | A line |
 | `bar.quit("Quit")` | A row that ends the app, with ⌘Q |
-| `bar.notify("Disk nearly full", "2.3 GB left")` | A [notification](#notifications) |
+| `bar.notify("Disk nearly full", "2.3 GB left")` | A [notification](#notifications), with a picture if you like |
+| `if bar.notice_clicked("Disk nearly full") { .. }` | A click on that notification |
 | `if bar.clicked() { .. }` | A click on the icon itself, to [open a window](#open-a-window). The menu then opens with a right click |
 | `if bar.shortcut("cmd+shift+f") { .. }` | A [keyboard shortcut](#shortcuts-from-any-app) that works in every app |
 | `bar.stop()` | Ends the app from your code |
@@ -157,7 +158,21 @@ if free < 5 { bar.notify("Disk nearly full", "$free GB left") }
 
 It shows once when that becomes true, and not again until it has stopped being true. Drawing often doesn't repeat it.
 
-On a Mac the app has to be [an `.app`](#make-it-a-mac-app), and macOS asks for permission the first time. Until you allow it, notifications wait in Notification Center.
+`bar.notice_clicked` answers `true` when someone clicks it while your app is running. Ask outside that `if`, because they may click after it has stopped being true:
+
+```blood
+if bar.notice_clicked("Disk nearly full") { s.panel.open = true }
+```
+
+It can also show a picture, such as the face of who wrote. That's a square of pixels, like [an icon of your own](#an-icon-of-your-own):
+
+```blood
+bar.notify("Alice", "See you at 3", face)
+```
+
+- **On a Mac** the app has to be [an `.app`](#make-it-a-mac-app), and macOS asks for permission the first time. Until you allow it, notifications wait in Notification Center. macOS shows none from an app while its own window is in front.
+- **On Windows** only the newest notification can be clicked. If you send several at once, clicks on the earlier ones do nothing.
+- **On Xfce** the notification gets an Open button, and only that counts as a click.
 
 ## Shortcuts from any app
 
@@ -305,7 +320,7 @@ test "a glass is counted" {
 }
 ```
 
-`press_icon` does the same for a click on the icon and `press_shortcut("cmd+shift+d")` for a shortcut, and `bar.notices` lists the notifications. Rows inside a menu are written `Size > Large`, and a row with an `id` goes by its `id`. `bar.show()` gives the whole menu as text:
+`press_icon` does the same for a click on the icon, `press_notice("Disk nearly full")` for one on a notification and `press_shortcut("cmd+shift+d")` for a shortcut, and `bar.notices` lists the notifications. Rows inside a menu are written `Size > Large`, and a row with an `id` goes by its `id`. `bar.show()` gives the whole menu as text:
 
 ```text
 (internaldrive) 212 GB

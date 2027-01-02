@@ -115,6 +115,7 @@ priv const CLEAR_TICKS: u32 = 0x409
 priv const COUNT_TICKS: u32 = 0x410
 priv const LEFT_CLICK: i64 = 0x202
 priv const RIGHT_CLICK: i64 = 0x205
+priv const NOTE_CLICK: i64 = 0x405
 
 /// How often to check that the icon is still there, because Explorer drops icons when it restarts.
 priv const CHECK_NS: u64 = 5_000_000_000
@@ -287,10 +288,7 @@ priv fn icon_of(bar: Bar) -> u64 needs { Win } {
     let side = Win.metric(49).to_u64()
     let light = user_number(THEME_KEY, "SystemUsesLightTheme") == 1
     if !bar.picture.is_empty() {
-        let pixels = icon_pixels(bar, side, rgb(.Auto, light))
-        // Windows wants blue first.
-        for i in 0..side * side { let red = pixels[i * 4]; pixels[i * 4] = pixels[i * 4 + 2]; pixels[i * 4 + 2] = red }
-        return new_icon(side, pixels.view_of())
+        return new_icon(side, blue_first(icon_pixels(bar, side, rgb(.Auto, light))).view_of())
     }
     let symbol = glyph(bar.icon)
     // A pill needs room around what's in it.
@@ -307,6 +305,12 @@ priv fn icon_of(bar: Bar) -> u64 needs { Win } {
         drawn(units, ["Segoe UI"], if words.len() > 2 { room * 5 / 8 } else { room * 3 / 4 }, 700, side)
     }
     new_icon(side, tint(picture.view_of(), side, bar.color, bar.pill, light).view_of())
+}
+
+/// Windows wants the blue of each pixel before the red.
+priv fn blue_first(move pixels: Vec<u8>) -> Vec<u8> {
+    for i in 0..pixels.len() / 4 { let red = pixels[i * 4]; pixels[i * 4] = pixels[i * 4 + 2]; pixels[i * 4 + 2] = red }
+    pixels
 }
 
 priv fn new_icon(side: u64, pixels: [u8]) -> u64 needs { Win } {
@@ -443,14 +447,25 @@ priv fn tip_of(bar: Bar) -> [u16; 128] needs { Win } {
     out
 }
 
-priv fn notify_win(t: WinTray, n: Notice) needs { Win } {
+priv fn notify_win(mut t: WinTray, n: Notice) needs { Win } {
     let note = Note { window: t.window, flags: 0x10 }
+    let old = t.picture
+    t.picture = 0
+    if !n.picture.is_empty() {
+        let side = Win.metric(11).to_u64()
+        t.picture = new_icon(side, blue_first(fitted(n.picture, side)).view_of())
+        // A large picture of the app's own.
+        note.balloon = t.picture
+        note.info_flags = 0x24
+    }
     // Without text there would be no notification, so a title on its own goes there.
     let title = wide(if n.text.is_empty() { "" } else { n.title })
     let words = wide(if n.text.is_empty() { n.title } else { n.text })
     for i in 0..std.num.min(title.len(), 63) { note.info_title[i] = title[i] }
     for i in 0..std.num.min(words.len(), 255) { note.info[i] = words[i] }
     let _ = Win.notify(1, note)
+    if old != 0 { let _ = Win.drop_icon(old) }
+    t.noted = n.title.clone()
 }
 
 /// The hidden window that clicks are reported to, and the icon as it was last shown.
@@ -459,6 +474,9 @@ priv struct WinTray {
     rest: i64 = 0
     note: Note = Note {}
     checked: u64 = 0
+    /// The title of the last notification, and its picture.
+    noted: str = ""
+    picture: u64 = 0
     /// The window that hears shortcuts, what answered its messages at first, and the last number used.
     ears: u64 = 0
     usual: u64 = 0
@@ -506,7 +524,7 @@ priv fn open_win() -> WinTray needs { Win } {
 
 priv fn close_win(mut t: WinTray) needs { Win } {
     let _ = Win.notify(2, Note { window: t.window })
-    if t.note.icon != 0 { let _ = Win.drop_icon(t.note.icon) }
+    for icon in [t.note.icon, t.picture] { if icon != 0 { let _ = Win.drop_icon(icon) } }
     let _ = Win.close(t.window)
     if t.ears != 0 { let _ = Win.answer_with(t.ears, -4, t.usual); let _ = Win.close(t.ears) }
 }
@@ -525,31 +543,39 @@ priv fn keep_shown(mut t: WinTray) needs { Win } {
     t.checked = std.perf.now_ns()
 }
 
-/// The last click on the icon since the last look.
-priv fn last_click(t: WinTray) -> i64 needs { Win } {
+/// The last click on the icon since the last look, and whether the notification was clicked.
+priv fn last_click(t: WinTray) -> (i64, bool) needs { Win } {
     let e = Event {}
     while Win.peek(mut e, t.window, 0, 0, 1) != 0 { let _ = Win.dispatch(e) }
     let last: i64 = 0
+    let noted = false
     for i in 0..Win.send(t.window, COUNT_TICKS, 0, 0) - t.rest {
         let what = Win.send(t.window, TICK, i.to_u64(), 0)
         if what == LEFT_CLICK || what == RIGHT_CLICK { last = what }
+        if what == NOTE_CLICK { noted = true }
     }
     let _ = Win.send(t.window, CLEAR_TICKS, 0, 0)
-    last
+    (last, noted)
 }
 
 priv fn clicks_win(mut t: WinTray, bar: Bar) -> Vec<Click> needs { Win } {
     if t.checked > 0 && std.perf.now_ns() - t.checked > CHECK_NS { keep_shown(mut t) }
-    let click = last_click(t)
+    let out: Vec<Click> = []
+    let (click, noted) = last_click(t)
     if click == 0 {
         let held = if t.ears == 0 { 0u64 } else { Win.forget(t.ears, SHORTCUT) }
-        return if held == 0 { [] } else { [.Shortcut { held }] }
+        if held != 0 { out.push(.Shortcut { held }) }
+    } else if click == LEFT_CLICK && bar.takes_clicks {
+        out.push(.Icon)
+    } else {
+        if choose(bar, t.window) is .Some(at) { out.push(.Row { at }) }
+        // Clicks on the icon while the menu was open only closed it.
+        let (_, later) = last_click(t)
+        noted = noted || later
     }
-    if click == LEFT_CLICK && bar.takes_clicks { return [.Icon] }
-    let picked = choose(bar, t.window)
-    // Clicks on the icon while the menu was open only closed it.
-    let _ = last_click(t)
-    if picked is .Some(at) { [.Row { at }] } else { [] }
+    // Windows doesn't say which one was clicked, and shows the last.
+    if noted && bar.answers.find_index({ a => a == t.noted }) is .Some(at) { out.push(.Notice { at }) }
+    out
 }
 
 priv fn open_url_win(url: str) needs { Win } {

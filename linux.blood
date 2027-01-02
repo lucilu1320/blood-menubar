@@ -46,6 +46,9 @@ priv struct Seen { hit: Hit, looks: str }
 /// `rows`, plus one.
 priv struct Numbers { base: u32 = 0, rows: Vec<Seen> = [] }
 
+/// A notification, the message that asked for it, and the number the desktop gave it, or `0` until then.
+priv struct Sent { asked: u32, id: u32 = 0, title: str }
+
 /// The connection to the desktop, and what it has been told so far.
 priv struct Desktop {
     /// Negative without a connection.
@@ -65,6 +68,9 @@ priv struct Desktop {
     /// Where the icon was last clicked, if the desktop says so.
     at: Option<Spot> = .None
     refused: bool = false
+    /// The notifications that can be clicked, and whether the desktop was asked to say so.
+    notes: Vec<Sent> = []
+    hears_notes: bool = false
     /// The shortcuts asked for, where the desktop keeps them, and the message that asked.
     keys: Vec<Shortcut> = []
     session: str = ""
@@ -485,8 +491,9 @@ priv fn answer(mut t: Desktop, m: Message, bar: Bar) -> Vec<u32> needs { Linux }
     let at: u64 = 0
     if h.kind == SIGNAL && h.member == "NameOwnerChanged" {
         // The name, who had it, and who has it now, which is nobody while the desktop restarts.
-        for _ in 0..2u64 { let _ = get_str(m.body, mut at)? }
-        if !get_str(m.body, mut at)?.is_empty() { announce(mut t) }
+        let name = get_str(m.body, mut at)?
+        let _ = get_str(m.body, mut at)?
+        if name == WATCHER && !get_str(m.body, mut at)?.is_empty() { announce(mut t) }
     }
     if h.kind != CALL { return [] }
     let body: Vec<u8> = []
@@ -573,8 +580,63 @@ priv fn open_link(mut t: Desktop, url: str) needs { Linux } {
     t.opening = t.serial
 }
 
-priv fn notify_linux(mut t: Desktop, n: Notice, icon: str) needs { Linux } {
+priv const NOTICES: str = "org.freedesktop.Notifications"
+/// A notification's picture is sent no larger than this.
+priv const NOTICE_SIDE: u64 = 256
+/// How many notifications to remember, because some desktops never say that one is gone.
+priv const NOTICES_KEPT: u64 = 64
+
+/// What a notification does when it's clicked. The desktop only says so if it's told of an action, and
+/// Xfce makes a button of it too.
+priv fn put_actions(mut b: Vec<u8>, asks: bool) { put_list(mut b, 4) { mut b => if asks { put_str(mut b, "default"); put_str(mut b, "Open") } } }
+
+/// The extra facts about a notification: its picture, if it has one.
+priv fn put_hints(mut b: Vec<u8>, picture: Vec<u8>) {
+    put_list(mut b, 8) { mut b =>
+        if !picture.is_empty() {
+            let side = std.num.min(side_of(picture) ?? 0, NOTICE_SIDE)
+            let px = fitted(picture, side)
+            put_key(mut b, "image-data")
+            put_sig(mut b, "(iiibiiay)")
+            pad(mut b, 8)
+            for n in [side, side, side * 4, 1, 8, 4, px.len()] { put_u32(mut b, n.to_u32()) }
+            b.append_copy(px)
+        }
+    }
+}
+
+/// Reads what the desktop says about notifications, and answers the title of one that was clicked.
+priv fn hear_notice(mut t: Desktop, m: Message) -> Option<str> fails { std.Malformed } {
+    let h = m.head
+    let at: u64 = 0
+    if h.kind == REPLY || h.kind == ERROR {
+        let .Some(i) = t.notes.find_index({ n => n.asked == h.reply }) else { return .None }
+        if h.kind == REPLY { t.notes[i].id = get_u32(m.body, mut at)? }
+        return .None
+    }
+    if h.kind != SIGNAL { return .None }
+    if h.member == "NameOwnerChanged" && get_str(m.body, mut at)? == NOTICES {
+        // It restarted, and may count from 1 again.
+        t.notes = t.notes.filter { n => n.id == 0 }
+        return .None
+    }
+    if h.of != NOTICES || h.member != "ActionInvoked" { return .None }
+    let id = get_u32(m.body, mut at)?
+    if id == 0 || get_str(m.body, mut at)? != "default" { return .None }
+    t.notes.find_index({ n => n.id == id }).map { move i => t.notes[i].title.clone() }
+}
+
+/// Shows a notification. `asks` says whether the app wants to know when it's clicked.
+priv fn notify_linux(mut t: Desktop, n: Notice, icon: str, asks: bool) needs { Linux } {
     if t.fd < 0 { return }
+    if asks && !t.hears_notes {
+        t.hears_notes = true
+        for what in ["sender='$NOTICES',member='ActionInvoked'", "sender='$BUS',member='NameOwnerChanged',arg0='$NOTICES'"] {
+            let rule: Vec<u8> = []
+            put_str(mut rule, "type='signal',$what")
+            post(mut t, Head { to: BUS, path: "/org/freedesktop/DBus", of: BUS, member: "AddMatch", sig: "s" }, rule)
+        }
+    }
     let body: Vec<u8> = []
     put_str(mut body, t.app)
     put_u32(mut body, 0)
@@ -582,10 +644,13 @@ priv fn notify_linux(mut t: Desktop, n: Notice, icon: str) needs { Linux } {
     put_str(mut body, n.title)
     // Desktops read tags such as <b> in the text.
     put_str(mut body, n.text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
-    put_list(mut body, 4) { _ => }
-    put_list(mut body, 8) { _ => }
+    put_actions(mut body, asks)
+    put_hints(mut body, n.picture)
     put_u32(mut body, std.u32.MAX)
-    post(mut t, Head { to: "org.freedesktop.Notifications", path: "/org/freedesktop/Notifications", of: "org.freedesktop.Notifications", member: "Notify", sig: "susssasa{sv}i" }, body)
+    post(mut t, Head { to: NOTICES, path: "/org/freedesktop/Notifications", of: NOTICES, member: "Notify", sig: "susssasa{sv}i" }, body)
+    if !asks { return }
+    if t.notes.len() == NOTICES_KEPT { t.notes = t.notes.slice(1, NOTICES_KEPT) }
+    t.notes.push(Sent { asked: t.serial, title: n.title.clone() })
 }
 
 priv fn is_desktop(name: str) -> bool needs { Linux } { setting(c"XDG_CURRENT_DESKTOP").contains(name) }
@@ -642,6 +707,8 @@ priv fn clicks_linux(mut t: Desktop, bar: Bar) -> Vec<Click> needs { Linux } {
             while take_message(mut t.inbox)? is .Some(m) {
                 let pressed = (try hear_portal(mut t, m)).ok() ?? .None
                 if pressed is .Some(held) { out.push(.Shortcut { held }) }
+                let opened = (try hear_notice(mut t, m)).ok() ?? .None
+                if opened is .Some(title) && bar.answers.find_index({ a => a == title }) is .Some(at) { out.push(.Notice { at }) }
                 let numbers = (try answer(mut t, m, bar)).ok() ?? []
                 for n in numbers { if n == ICON { out.push(.Icon) } else if row_of(t.rows, bar.rows, n) is .Some(at) { out.push(.Row { at }) } }
             }

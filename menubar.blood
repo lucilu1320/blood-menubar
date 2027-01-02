@@ -35,7 +35,7 @@ pub struct Row {
 }
 
 @derive(Eq, Show)
-pub struct Notice { pub title: str, pub text: str }
+pub struct Notice { pub title: str, pub text: str, pub picture: Vec<u8> = [] }
 
 /// The row that was clicked: the one called `path`, after `skip` others with that name.
 priv struct Hit { path: str, skip: u64 }
@@ -61,9 +61,13 @@ pub struct Bar {
     /// Whether the app asked for clicks on the icon itself, with `clicked`.
     pub takes_clicks: bool = false
     pub shortcuts: Vec<Shortcut> = []
+    /// The titles of the notifications whose clicks the app asked for, with `notice_clicked`.
+    pub answers: Vec<str> = []
     priv above: Vec<str>
     priv hit: Option<Hit>
     priv on_icon: bool = false
+    /// The title of the notification that was clicked.
+    priv opened: Option<str> = .None
     /// The shortcut that was pressed, and those the system said no to.
     priv pressed: Option<str> = .None
     priv failed: Vec<str> = []
@@ -107,7 +111,20 @@ pub fn Bar.pill(mut b: Bar, color: Color) { b.pill = .Some(color) }
 /// Shows a notification when it's first drawn, and not again until a drawing without it. So it can go
 /// inside a plain `if`, such as `if free < 5 { bar.notify("Disk nearly full", "$free GB left") }`. It's
 /// known by its title, so the text can change. A Mac only shows them for a program in an `.app`.
-pub fn Bar.notify(mut b: Bar, title: str, text: str = "") { b.notices.push(Notice { title: title.clone(), text: text.clone() }) }
+/// `picture` is a square of pixels like the one `picture` takes, such as the face of who wrote.
+pub fn Bar.notify(mut b: Bar, title: str, text: str = "", picture: [u8] = []) {
+    assert side_of(picture) is .Some(_)
+    b.notices.push(Notice { title: title.clone(), text: text.clone(), picture: picture.to_vec() })
+}
+
+/// Answers `true` once for each click on the notification called `title`. Ask in every drawing, not only
+/// while the notification applies, because it may be clicked later.
+pub fn Bar.notice_clicked(mut b: Bar, title: str) -> bool {
+    b.answers.push(title.clone())
+    let yes = b.opened == .Some(title.clone())
+    if yes { b.opened = .None }
+    yes
+}
 
 /// The notices in `now` that aren't among the titles in `shown`, which they're added to.
 priv fn new_notices(mut shown: Vec<str>, now: Vec<Notice>) -> Vec<Notice> {
@@ -205,6 +222,16 @@ pub fn press_icon(draw: (mut Bar) -> () fails E) -> Bar fails E {
     b.on_icon = true
     draw(mut b)?
     assert b.takes_clicks
+    if b.running { look(draw)? } else { b }
+}
+
+/// What `draw` shows after a click on the notification called `title`, for tests. Traps if `draw`
+/// doesn't ask for it with `notice_clicked`.
+pub fn press_notice(title: str, draw: (mut Bar) -> () fails E) -> Bar fails E {
+    let b = new_bar(.None)
+    b.opened = .Some(title.clone())
+    draw(mut b)?
+    assert b.opened is .None
     if b.running { look(draw)? } else { b }
 }
 
