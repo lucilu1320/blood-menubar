@@ -79,7 +79,7 @@ echo 'export PATH="$HOME/.blood/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
 
 ```sh
 blood new water && cd water
-blood pkg add github:lucilu1320/blood-menubar@v0.10.0 --name menubar --allow-ffi
+blood pkg add github:lucilu1320/blood-menubar@v0.10.1 --name menubar --allow-ffi
 ```
 
 **3. Replace `main.blood`** with the example above, then run it:
