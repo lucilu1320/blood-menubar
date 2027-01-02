@@ -97,3 +97,37 @@ test "Windows gives the app the clicks it asked for, and opens no menu for them"
         close_win(mut t)
     }
 }
+
+test "a double click counts once, even when it's read in two parts" {
+    let double = false
+    assert read_clicks(mut double, [0x201, LEFT_CLICK, 0x203, LEFT_CLICK]) == (LEFT_CLICK, false) && !double
+    assert read_clicks(mut double, [LEFT_CLICK, 0x203]) == (LEFT_CLICK, false) && double
+    assert read_clicks(mut double, [LEFT_CLICK]) == (0, false) && !double
+    assert read_clicks(mut double, [LEFT_CLICK]) == (LEFT_CLICK, false)
+    assert read_clicks(mut double, [RIGHT_CLICK, NOTE_CLICK, 0x206, RIGHT_CLICK]) == (RIGHT_CLICK, true)
+}
+
+test "Windows says an app starts at login only if it's this one, and turned on" {
+    if !(std.os.target() is .Windows) { return }
+    provide { Win } {
+        let (_, name) = program()
+        let n = wide(name)
+        let run = wide(RUN_KEY)
+        let approved = wide(APPROVED_KEY)
+        assert !starts_at_login()
+        switch_login_win()
+        assert starts_at_login()
+        // Turned off in Task Manager.
+        let off: Vec<u16> = [3, 0, 0, 0, 0, 0]
+        assert Win.reg_set(USER_KEY, approved.view_of(), n.view_of(), 3, off.view_of(), 12) == 0 && !starts_at_login()
+        switch_login_win()
+        assert starts_at_login()
+        // Left behind by a copy that has moved.
+        let old = wide("\"C:\\Old\\$name.exe\"")
+        assert Win.reg_set(USER_KEY, run.view_of(), n.view_of(), 1, old.view_of(), (old.len() * 2).to_u32()) == 0 && !starts_at_login()
+        switch_login_win()
+        assert starts_at_login()
+        switch_login_win()
+        assert !starts_at_login()
+    }
+}

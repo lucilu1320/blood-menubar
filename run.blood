@@ -50,6 +50,8 @@ priv fn centered(middle: f32, size: f32, start: f32, room: f32) -> f32 {
 /// How long an unchanged icon and menu stay as they are before they're made again.
 priv const REFRESH_NS: u64 = 5_000_000_000
 
+priv const LONGEST_WAIT_NS: u64 = 60_000_000_000
+
 /// How soon after a window closes a click on the icon counts as the click that closed it.
 priv const SAME_CLICK_NS: u64 = 300_000_000
 
@@ -170,11 +172,11 @@ priv fn Tray.step(mut t: Tray, now: bool, draw: (mut Bar) -> () fails E) -> bool
     }
     // Windows closes the hidden window to ask the program to end.
     if std.os.target() is .Windows && Win.alive(t.win.window) == 0 { return false }
-    if t.linux.keys_answer is .Some(yes) {
-        t.linux.keys_answer = .None
-        for s in t.shortcuts { t.refuse(s.keys, !yes) }
+    if t.linux.keys_answer.take() is .Some(taken) {
+        for s in t.shortcuts { t.refuse(s.keys, !taken.contains(s.keys)) }
         t.stale = true
     }
+    if t.win.turned { t.win.turned = false; t.stale = true }
     for c in clicks {
         t.stale = true
         let next = match c {
@@ -230,8 +232,8 @@ priv fn Tray.step(mut t: Tray, now: bool, draw: (mut Bar) -> () fails E) -> bool
     t.stale = false
     // After the icon, because Windows shows them beside it.
     t.notify(t.bar)
-    t.noticed = t.bar.notices.map { n => n.title.clone() }
-    t.drawn = std.perf.now_ns()
+    t.noticed = t.noticed.filter { title => t.bar.notices.any({ n => n.title == title }) }
+    t.drawn = clock()
     t.bar.running
 }
 
@@ -282,10 +284,15 @@ fn Tray.hold(mut t: Tray, want: Vec<Shortcut>) -> bool needs { Mac, Win, Linux }
 fn Tray.notify(mut t: Tray, bar: Bar) needs { Mac, Win, Linux } {
     let asks = !bar.answers.is_empty()
     if asks && std.os.target() is .MacOs { hear_notices_mac(mut t.mac) }
+    // Windows shows them at the icon. Until it has one, as while Explorer restarts, they wait.
+    if std.os.target() is .Windows && !t.win.there { return }
     for n in new_notices(mut t.noticed, bar.notices) {
         match std.os.target() {
             .MacOs => notify_mac(n)
-            .Windows => notify_win(mut t.win, n)
+            .Windows => if !notify_win(mut t.win, n) {
+                t.win.there = false
+                t.noticed = t.noticed.filter { title => title != n.title }
+            }
             _ => notify_linux(mut t.linux, n, bar.icon, asks)
         }
     }
@@ -296,6 +303,19 @@ priv fn Tray.open_url(mut t: Tray, url: str) needs { Mac, Win, Linux } {
         .MacOs => open_url_mac(url)
         .Windows => open_url_win(url)
         _ => open_link(mut t.linux, url)
+    }
+}
+
+/// The time in nanoseconds, from a clock that goes on while the computer sleeps.
+priv fn clock() -> u64 needs { Mac, Linux } {
+    match std.os.target() {
+        .MacOs => Mac.clock(6)
+        .Linux => {
+            let now = Moment {}
+            let _ = Linux.clock(7, mut now)
+            now.seconds.to_u64() * 1_000_000_000 + now.ns.to_u64()
+        }
+        _ => std.perf.now_ns()
     }
 }
 
@@ -310,12 +330,13 @@ pub fn run(o: Options = Options {}, draw: (mut Bar) -> () fails E) needs { Mac, 
     if std.os.target() is .MacOs { t.mac.alone = true; Mac.launched(Mac.shared_app(Mac.app_class())) }
     let wait = wait_of(o)
     while t.is_connected() {
-        if !t.step(wait > 0 && std.perf.now_ns() >= t.drawn + wait, draw)? { return }
+        if !t.step(wait > 0 && clock() >= t.drawn + wait, draw)? { return }
         // The desktop session may just have ended, and then there is nothing to wait for.
         if !t.is_connected() { return }
         // Counted from the end of the drawing, so a slow one still leaves time for clicks.
-        let now = std.perf.now_ns()
-        let left: Option<u64> = if wait == 0 { .None } else { .Some(if t.drawn + wait > now { t.drawn + wait - now } else { 0 }) }
+        let now = clock()
+        // Waiting stops while the computer sleeps, so look at the clock each minute.
+        let left: Option<u64> = if wait == 0 { .None } else { .Some(if t.drawn + wait > now { std.num.min(t.drawn + wait - now, LONGEST_WAIT_NS) } else { 0 }) }
         match std.os.target() {
             .MacOs => sleep_mac(left)
             .Windows => sleep_win(t.win, left)

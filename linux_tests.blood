@@ -107,14 +107,14 @@ test "the portal's answers open a session, and only its own presses count" {
         assert hear_portal(mut t, from_portal("Response", "$PORTAL_PATH/request/1_5/other3", of, no))? is .None && t.keys_answer is .None
         assert hear_portal(mut t, from_portal("Response", "$PORTAL_PATH/request/1_5/menubar3", of, yes))? is .None
         assert t.session == "$PORTAL_PATH/session/1_5/menubar3" && t.keys_answer is .None
-        assert hear_portal(mut t, from_portal("Response", "$PORTAL_PATH/request/1_5/menubar3b", of, yes))? is .None && t.keys_answer == .Some(true)
+        assert hear_portal(mut t, from_portal("Response", "$PORTAL_PATH/request/1_5/menubar3b", of, yes))? is .None && t.keys_answer == .Some(["ctrl+alt+f", "f9"])
         for (session, id, want) in [(t.session.clone(), "f9", Option.Some { value: 2u64 }), (t.session.clone(), "f8", .None), ("${t.session}x", "f9", .None)] {
             let body: Vec<u8> = []
             put_str(mut body, session)
             put_str(mut body, id)
             assert hear_portal(mut t, from_portal("Activated", PORTAL_PATH, GLOBAL_KEYS, body))? == want
         }
-        assert hear_portal(mut t, from_portal("Response", "$PORTAL_PATH/request/1_5/menubar3b", of, no))? is .None && t.keys_answer == .Some(false)
+        assert hear_portal(mut t, from_portal("Response", "$PORTAL_PATH/request/1_5/menubar3b", of, no))? is .None && t.keys_answer == .Some([])
         assert (try hear_portal(mut t, from_portal("Activated", PORTAL_PATH, GLOBAL_KEYS, []))).is_err()
     }
 }
@@ -158,5 +158,70 @@ test "KDE is told there is no menu when the app wants right clicks, and others a
         // KDE reads which menu there is once, and again when told that it's another one.
         assert changes(mut t, plain) == ["NewIcon", "NewTitle", "NewToolTip"] && changes(mut t, both).contains("NewMenu")
         assert !changes(mut t, both).contains("NewMenu") && changes(mut t, plain).contains("NewMenu")
+    }
+}
+
+test "an app starts at login only if its own file says so" {
+    let ours = exec_line("/home/me/My Apps/water")
+    assert ours == "Exec=\"/home/me/My Apps/water\"" && starts(login_entry("/home/me/My Apps/water", "water"), ours)
+    assert !starts("", ours) && !starts(login_entry("/old/water", "water"), ours)
+    assert starts("[Desktop Entry]\nX-GNOME-Autostart-Delay=5\n$ours", ours)
+    for off in ["Hidden=true", "X-GNOME-Autostart-enabled=false"] { assert !starts("${login_entry("/home/me/My Apps/water", "water")}$off\n", ours) }
+}
+
+/// What the portal answers to a list of shortcuts: that it's fine, something else, and those it took.
+priv fn taken(keys: Vec<str>) -> Vec<u8> {
+    let b: Vec<u8> = []
+    put_u32(mut b, 0)
+    put_list(mut b, 8) { mut b =>
+        put_key(mut b, "other"); any_text(mut b, "word")
+        put_key(mut b, "shortcuts"); put_sig(mut b, "a(sa{sv})")
+        put_list(mut b, 8) { mut b =>
+            for k in keys {
+                pad(mut b, 8)
+                put_str(mut b, k)
+                put_list(mut b, 8) { mut b => put_key(mut b, "trigger_description"); any_text(mut b, "Ctrl+F") }
+            }
+        }
+    }
+    b
+}
+
+test "the portal can take some shortcuts and not others" {
+    let some: Vec<Vec<str>> = [["f9"], ["ctrl+alt+f", "f9"], []]
+    for keys in some { assert granted(taken(keys), 4)? == .Some(keys.clone()) }
+    let none: Vec<u8> = []
+    put_u32(mut none, 0)
+    assert granted(none, 0)? is .None
+    if !(std.os.target() is .Linux) { return }
+    provide { Linux } {
+        let t = Desktop { round: 1, session: "$PORTAL_PATH/session/1_5/menubar1", keys: [Shortcut { keys: "ctrl+alt+f", label: "" }, Shortcut { keys: "f9", label: "" }] }
+        assert hear_portal(mut t, from_portal("Response", "$PORTAL_PATH/request/1_5/menubar1b", "", taken(["f9"])))? is .None
+        assert t.keys_answer == .Some(["f9"])
+    }
+}
+
+priv fn owner_change(name: str, old: str, new: str) -> Message {
+    let b: Vec<u8> = []
+    for s in [name.clone(), old.clone(), new.clone()] { put_str(mut b, s) }
+    from_portal("NameOwnerChanged", "/org/freedesktop/DBus", BUS, b)
+}
+
+test "shortcuts are asked for again when the portal restarts, and fail when it ends them" {
+    if !(std.os.target() is .Linux) { return }
+    provide { Linux } {
+        // `fd` has to look open. Nothing answers there.
+        let t = Desktop { fd: 1_000_000, round: 1, registered: true, session: "$PORTAL_PATH/session/1_5/menubar1", keys: [Shortcut { keys: "f9", label: "" }] }
+        // Its first start, and another name.
+        let _ = hear_portal(mut t, owner_change(PORTAL, "", ":1.9"))?
+        let _ = hear_portal(mut t, owner_change(WATCHER, ":1.9", ""))?
+        assert t.round == 1 && !t.session.is_empty()
+        let _ = hear_portal(mut t, owner_change(PORTAL, ":1.9", ""))?
+        assert t.round == 1 && t.session.is_empty()
+        let _ = hear_portal(mut t, owner_change(PORTAL, "", ":1.12"))?
+        assert t.round == 2 && t.keys.len() == 1 && t.registered
+        t.session = "$PORTAL_PATH/session/1_5/menubar2"
+        let _ = hear_portal(mut t, from_portal("Closed", t.session, "org.freedesktop.portal.Session", []))?
+        assert t.session.is_empty() && t.keys_answer == .Some([])
     }
 }

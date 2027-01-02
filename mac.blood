@@ -54,6 +54,8 @@ pub extern service Mac {
     @objc_class("NSProcessInfo") priv fn process_class() -> Obj
     @objc("processInfo") priv fn process(c: Obj) -> Obj
     @objc("processName") priv fn process_name(p: Obj) -> Obj
+    @objc("systemUptime") priv fn uptime(p: Obj) -> f64
+    priv fn clock(which: i32) -> u64 = "clock_gettime_nsec_np"
     @objc_class("NSImage") priv fn image_class() -> Obj
     @objc("imageWithSystemSymbolName:accessibilityDescription:") priv fn symbol(c: Obj, name: Obj, label: Obj) -> Option<Obj>
     priv fn data_of(owner: u64, @ptr bytes: [u8], count: i64) -> Option<Obj> = "CFDataCreate"
@@ -172,6 +174,7 @@ pub extern service Mac {
     @objc("type") priv fn kind(event: Obj) -> u64
     @objc("subtype") priv fn subtype(event: Obj) -> i16
     @objc("data1") priv fn data(event: Obj) -> i64
+    @objc("modifierFlags") priv fn flags(event: Obj) -> u64
     @objc("timestamp") priv fn time(event: Obj) -> f64
     priv fn key_press(source: u64, key: u16, down: bool) -> Option<Obj> = "CGEventCreateKeyboardEvent"
     @objc_class("NSEvent") priv fn event_class() -> Obj
@@ -414,11 +417,12 @@ priv fn show(bar: Bar, t: MacTray) needs { Mac } {
     let own = picture_mac(bar)
     defer { if own is .Some(o) { Mac.release(o) } }
     let image = if own is .Some(_) { own } else { symbol(bar.icon).map { move i => colored(i, bar.color) } }
-    // With nothing to show the item would be invisible, so a mistyped icon shows its name.
+    // With nothing to show the item would be invisible, so a mistyped icon shows its name, and no icon the app's.
     let title = if bar.title.is_empty() && image is .None { bar.icon } else { bar.title }
+    let nameless = title.is_empty() && image is .None
     Mac.set_image(button, image)
-    Mac.set_image_position(button, if title.is_empty() { 1 } else { 7 })
-    Mac.set_title(button, text(title))
+    Mac.set_image_position(button, if title.is_empty() && !nameless { 1 } else { 7 })
+    Mac.set_title(button, if nameless { Mac.process_name(Mac.process(Mac.process_class())) } else { text(title) })
     Mac.set_length(t.item, if bar.pill is .None { FIT } else { Mac.fitting(button).w + PILL_MARGIN * 2.0 })
     shape(t.pill, Mac.frame(button), bar.pill)
     Mac.clear_menu(t.menu)
@@ -493,22 +497,37 @@ priv fn pressed_mac(mut t: MacTray) -> Option<u64> needs { Mac } {
 
 /// The kinds of event for the mouse buttons.
 priv const LEFT_DOWN: u64 = 1
+priv const LEFT_UP: u64 = 2
 priv const RIGHT_DOWN: u64 = 3
 priv const RIGHT_UP: u64 = 4
+/// The Control key among the keys held down.
+priv const CONTROL: u64 = 1 << 18
 
-/// Whether the last click on the icon was a right click. The icon doesn't say. `kind` is the last event,
-/// and if that was another one, a button that's still `down` tells.
-priv fn was_right(kind: u64, down: u64) -> bool {
-    if kind == LEFT_DOWN || kind == RIGHT_DOWN { return kind == RIGHT_DOWN }
-    if down & 3 != 0 { down & 2 != 0 } else { kind == RIGHT_UP }
+/// Whether the last click on the icon was a right click, or a click with Control, which is the same on a
+/// Mac. The icon doesn't say. `kind` is the last event, and if that wasn't the mouse's, a button that's
+/// still `down` tells.
+priv fn was_right(kind: u64, control: bool, down: u64) -> bool {
+    if kind == RIGHT_DOWN || kind == RIGHT_UP { return true }
+    if kind == LEFT_DOWN || kind == LEFT_UP { return control }
+    down & 2 != 0 || down & 1 != 0 && control
+}
+
+/// The last event, whether Control was held, and the buttons that are down. VoiceOver presses without an
+/// event, so one from a while ago doesn't count.
+priv fn last_event() -> (u64, bool, u64) needs { Mac } {
+    let down = Mac.buttons_down(Mac.event_class())
+    let held = Mac.flags(Mac.event_class())
+    let .Some(e) = Mac.current_event(Mac.shared_app(Mac.app_class())) else { return (0, held & CONTROL != 0, down) }
+    let old = Mac.uptime(Mac.process(Mac.process_class())) - Mac.time(e) > 1.0
+    (if old { 0 } else { Mac.kind(e) }, (held | if old { 0 } else { Mac.flags(e) }) & CONTROL != 0, down)
 }
 
 priv fn clicks_mac(mut t: MacTray, bar: Bar) -> Vec<Click> needs { Mac } {
     let out: Vec<Click> = []
     if !bar.shortcuts.is_empty() && pressed_mac(mut t) is .Some(held) { out.push(.Shortcut { held }) }
     let clicked = Mac.count(t.clicks) > 0
-    let kind = Mac.current_event(Mac.shared_app(Mac.app_class())).map({ move e => Mac.kind(e) }) ?? 0
-    let right = clicked && was_right(kind, Mac.buttons_down(Mac.event_class()))
+    let (kind, control, down) = last_event()
+    let right = clicked && was_right(kind, control, down)
     let left = clicked && !right
     let for_menu = left && !bar.takes_clicks && bar.takes_right_clicks || right && bar.takes_clicks && !bar.takes_right_clicks
     if for_menu && !bar.rows.is_empty() {

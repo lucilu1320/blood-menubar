@@ -14,7 +14,7 @@ Package {
             "setCornerRadius:", "setBorderWidth:", "setBorderColor:", "setBackgroundColor:",
             "NSColor", "labelColor", "colorWithAlphaComponent:", "CGColor", "systemRedColor", "systemOrangeColor", "systemYellowColor", "systemGreenColor", "systemBlueColor", "systemPurpleColor",
             "NSImageSymbolConfiguration", "configurationWithHierarchicalColor:", "imageWithSymbolConfiguration:", "setTemplate:",
-            "NSString", "stringWithUTF8String:", "NSProcessInfo", "processInfo", "processName",
+            "NSString", "stringWithUTF8String:", "NSProcessInfo", "processInfo", "processName", "systemUptime", "clock_gettime_nsec_np",
             "NSMenu", "new", "addItem:", "removeAllItems", "setAutoenablesItems:",
             "NSMenuItem", "separatorItem", "sectionHeaderWithTitle:", "setTitle:", "setTag:", "tag", "setState:",
             "setEnabled:", "setKeyEquivalent:", "setSubmenu:", "setTarget:", "setAction:",
@@ -25,7 +25,7 @@ Package {
             "UNMutableNotificationContent", "setBody:", "setAttachments:", "UNNotificationAttachment", "attachmentWithIdentifier:URL:options:error:", "NSTemporaryDirectory", "globallyUniqueString", "stringByAppendingString:", "fileURLWithPath:", "removeItemAtURL:error:", "NSFileManager", "defaultManager", "CGImageDestinationCreateWithURL", "CGImageDestinationAddImage", "CGImageDestinationFinalize",
             "NSMutableDictionary", "allKeys", "addObject:", "object_getClass", "class_getMethodImplementation", "class_addMethod", "delegate", "setDelegate:", "notification", "request", "identifier", "UNNotificationRequest", "requestWithIdentifier:content:trigger:",
             "SMAppService", "mainAppService", "status", "registerAndReturnError:", "unregisterAndReturnError:", "openSystemSettingsLoginItems",
-            "RegisterEventHotKey", "UnregisterEventHotKey", "GetApplicationEventTarget", "currentEvent", "type", "subtype", "data1", "timestamp",
+            "RegisterEventHotKey", "UnregisterEventHotKey", "GetApplicationEventTarget", "currentEvent", "type", "subtype", "data1", "timestamp", "modifierFlags",
             "CGEventCreateKeyboardEvent", "NSEvent", "pressedMouseButtons", "eventWithCGEvent:", "charactersIgnoringModifiers", "isEqualToString:",
             // Windows
             "SetProcessDpiAwarenessContext", "GetModuleHandleW", "GetModuleFileNameW", "InitCommonControlsEx", "CreateWindowExW", "DestroyWindow", "IsWindow",
@@ -34,7 +34,7 @@ Package {
             "GetDC", "ReleaseDC", "CreateCompatibleDC", "DeleteDC", "CreateCompatibleBitmap", "SelectObject", "DeleteObject", "CreateFontW", "GetTextFaceW",
             "SetTextColor", "SetBkColor", "DrawTextW", "GetDIBits", "CreateIcon", "DestroyIcon", "RegisterHotKey", "UnregisterHotKey", "GetProcAddress", "SetWindowLongPtrW", "GetPropW", "RemovePropW", "RegGetValueW", "RegSetKeyValueW", "RegDeleteKeyValueW",
             // Linux
-            "socket", "connect", "send", "recv", "poll", "close", "getuid", "getpid", "getenv", "readlink", "access", "mkdir", "creat", "write", "unlink",
+            "socket", "connect", "send", "recv", "poll", "close", "getuid", "getpid", "getenv", "readlink", "open", "read", "clock_gettime", "mkdir", "creat", "write", "unlink",
             // Read back by mac_tests.blood.
             "numberOfItems", "itemAtIndex:", "title", "state", "isEnabled", "isSeparatorItem", "isTemplate", "size", "isHidden", "cornerRadius", "submenu", "performActionForItemAtIndex:",
             // And by notices_tests.blood.

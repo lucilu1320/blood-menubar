@@ -154,8 +154,12 @@ test "a press is heard once, even when only letting go shows" {
 }
 
 test "a Mac tells a right click by its event, or by the button that's still down" {
-    for (kind, down, right) in [(LEFT_DOWN, 1u64, false), (RIGHT_DOWN, 2, true), (RIGHT_DOWN, 0, true), (LEFT_DOWN, 2, false), (5, 2, true), (5, 1, false), (RIGHT_UP, 0, true), (2, 0, false), (0, 0, false)] {
-        assert was_right(kind, down) == right
+    for (kind, down, right) in [(LEFT_DOWN, 1u64, false), (RIGHT_DOWN, 2, true), (RIGHT_DOWN, 0, true), (LEFT_DOWN, 2, false), (5, 2, true), (5, 1, false), (RIGHT_UP, 0, true), (RIGHT_UP, 1, true), (LEFT_UP, 0, false), (0, 0, false)] {
+        assert was_right(kind, false, down) == right
+    }
+    // Control and a click is the Mac's other right click. VoiceOver's own keys have Control in them too.
+    for (kind, down, right) in [(LEFT_DOWN, 1u64, true), (LEFT_UP, 0, true), (RIGHT_DOWN, 1, true), (5, 1, true), (10, 0, false), (0, 0, false)] {
+        assert was_right(kind, true, down) == right
     }
 }
 

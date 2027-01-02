@@ -6,6 +6,9 @@ namespace menubar
 @derive(Copy)
 @repr(C) pub struct Watch { priv fd: i32 = 0, priv want: i16 = 1, priv got: i16 = 0 }
 
+@derive(Copy)
+@repr(C) pub struct Moment { priv seconds: i64 = 0, priv ns: i64 = 0 }
+
 /// The Linux calls behind a tray icon.
 @target(os: "linux")
 pub extern service Linux {
@@ -19,7 +22,9 @@ pub extern service Linux {
     priv fn process() -> i32 = "getpid"
     priv fn setting(name: std.ffi.CStr) -> Option<std.ffi.CStr> = "getenv"
     priv fn link(path: std.ffi.CStr, @ptr mut out: [u8], size: u64) -> i64 = "readlink"
-    priv fn exists(path: std.ffi.CStr, mode: i32) -> i32 = "access"
+    priv fn open(path: std.ffi.CStr, flags: i32) -> i32 = "open"
+    priv fn read(fd: i32, @ptr mut data: [u8], size: u64) -> i64 = "read"
+    priv fn clock(which: i32, mut now: Moment) -> i32 = "clock_gettime"
     priv fn make_folder(path: std.ffi.CStr, mode: u32) -> i32 = "mkdir"
     priv fn create(path: std.ffi.CStr, mode: u32) -> i32 = "creat"
     priv fn write(fd: i32, @ptr data: [u8], size: u64) -> i64 = "write"
@@ -83,8 +88,11 @@ priv struct Desktop {
     session: str = ""
     asking: u32 = 0
     round: u32 = 0
-    /// Whether it agreed, once it says.
-    keys_answer: Option<bool> = .None
+    /// Whether the portal knows this app, and whether it ended and hasn't been asked again.
+    registered: bool = false
+    lost: bool = false
+    /// The shortcuts it agreed to, once it says.
+    keys_answer: Option<Vec<str>> = .None
 }
 
 /// What the pictures and ticks depend on besides the app itself.
@@ -372,16 +380,43 @@ priv fn login_file() -> (str, str) needs { Linux } {
     ("$home/autostart", "$home/autostart/$name.desktop")
 }
 
-priv fn starts_at_login_linux() -> bool needs { Linux } {
-    let (_, file) = login_file()
-    with_c(file) { p => Linux.exists(p, 0).to_i64() } == 0
+/// What to start at login. An AppImage runs from a folder that's gone once it ends, and says where its
+/// own file is. What it starts hears that too, so check that this program is from that folder.
+priv fn login_path() -> str needs { Linux } {
+    let (path, _) = program_linux()
+    let image = setting(c"APPIMAGE")
+    let folder = setting(c"APPDIR")
+    if !image.is_empty() && !folder.is_empty() && path.starts_with("$folder/") { image } else { path }
 }
 
-/// What the file says. A path needs quotes, and marks inside them need a backslash.
-priv fn login_entry(path: str, name: str) -> str {
-    let safe = path.replace("\\", "\\\\\\\\").replace("\"", "\\\\\"").replace("`", "\\\\`").replace("$$", "\\\\$$").replace("%", "%%")
-    "[Desktop Entry]\nType=Application\nName=$name\nExec=\"$safe\"\n"
+/// The start of a file, or nothing if it can't be read as text.
+priv fn read_text(path: str) -> str needs { Linux } {
+    let fd = with_c(path) { p => Linux.open(p, 0x80000).to_i64() }.to_i32()
+    if fd < 0 { return "" }
+    defer { let _ = Linux.close(fd) }
+    let b: Vec<u8> = Vec.filled(16384, 0)
+    let n = Linux.read(fd, mut b, 16384)
+    if n > 0 { std.text.from_utf8_slice(b.view_of()[..n.to_u64()]) ?? "" } else { "" }
 }
+
+/// Whether the file `entry` starts what `exec` says. Desktops turn one off by adding a line to it.
+priv fn starts(entry: str, exec: str) -> bool {
+    let lines = entry.split("\n")
+    lines.contains(exec) && !lines.contains("Hidden=true") && !lines.contains("X-GNOME-Autostart-enabled=false")
+}
+
+priv fn starts_at_login_linux() -> bool needs { Linux } {
+    let (_, file) = login_file()
+    starts(read_text(file), exec_line(login_path()))
+}
+
+/// The line that says what to start. A path needs quotes, and marks inside them need a backslash.
+priv fn exec_line(path: str) -> str {
+    let safe = path.replace("\\", "\\\\\\\\").replace("\"", "\\\\\"").replace("`", "\\\\`").replace("$$", "\\\\$$").replace("%", "%%")
+    "Exec=\"$safe\""
+}
+
+priv fn login_entry(path: str, name: str) -> str { "[Desktop Entry]\nType=Application\nName=$name\n${exec_line(path)}\n" }
 
 priv fn switch_login_linux() needs { Linux } {
     let (folder, file) = login_file()
@@ -389,8 +424,8 @@ priv fn switch_login_linux() needs { Linux } {
     let _ = with_c(folder) { p => Linux.make_folder(p, 0x1C0).to_i64() }
     let fd = with_c(file) { p => Linux.create(p, 0x180).to_i64() }.to_i32()
     if fd < 0 { say("could not write $file"); return }
-    let (path, name) = program_linux()
-    let b = std.bytes.of_str(login_entry(path, name))
+    let (_, name) = program_linux()
+    let b = std.bytes.of_str(login_entry(login_path(), name))
     let _ = Linux.write(fd, b.view_of(), b.len())
     let _ = Linux.close(fd)
 }

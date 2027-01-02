@@ -183,7 +183,7 @@ bar.notify("Alice", "See you at 3", face)
 if bar.shortcut("cmd+shift+d", "Drank a glass") { glasses += 1 }
 ```
 
-Write the keys as any of `cmd`, `ctrl`, `alt` and `shift`, then a letter, digit, `f1` to `f12`, an arrow (`up`), `space`, `enter`, `tab`, `escape` or `backspace`. `cmd` is Control on Windows and Linux. The second part says what the shortcut does, for desktops that ask the user first.
+Write the keys as any of `cmd`, `ctrl`, `alt` and `shift`, then a letter, digit, `f1` to `f12`, an arrow (`up`), `space`, `enter`, `tab`, `escape` or `backspace`. At least one of `cmd`, `ctrl` and `alt` is needed, except with `f1` to `f12`. `cmd` is Control on Windows and Linux. The second part says what the shortcut does, for desktops that ask the user first.
 
 - **The keys are yours while you draw them.** Leave the line out of a drawing, and other apps get them back.
 - **A shortcut can fail,** so `bar.shortcut_failed("cmd+shift+d")` tells you, and you can show a note in the menu.
@@ -270,7 +270,7 @@ if bar.right_clicked() { s.menu.toggle() }
 - **Your code runs often.** It draws at the start, after each click and on the timer, so keep actions inside `if bar.item(..)`.
 - **Rows and menus with changing text need an `id`**, such as `bar.item("Pause ($left left)", id: "pause")`. A click finds its row by that name. Without one it uses the text, and is missed if the text has changed since the menu was drawn.
 - **Your drawing code can fail.** Write `menubar.run { .. }?` and list the failure on `main`, as [Free Space](examples/freespace/main.blood) does.
-- **An open menu doesn't change.** It updates once it closes.
+- **An open menu doesn't change** on a Mac or on Windows. It updates once it closes.
 - **Only give `bar.link` addresses you trust.** Plain paths are ignored, but a `file://` address can still open a program.
 - **Slow work freezes the menu**, because it runs on the main thread.
 

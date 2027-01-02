@@ -117,8 +117,9 @@ test "Windows tells a click on a notification from one on the icon" {
         let t = open_win()
         let bar = look { mut bar => let _ = bar.notice_clicked("Low") }
         assert clicks_win(mut t, bar).is_empty()
-        notify_win(mut t, Notice { title: "Low", text: "2 GB left", picture: face() })
-        assert t.picture != 0
+        // Without an icon to show it at, Windows says no, and the app keeps it for later.
+        assert !notify_win(mut t, Notice { title: "Low", text: "2 GB left", picture: face() }) && t.picture != 0 && t.noted.is_empty()
+        t.noted = "Low"
         let _ = Win.send(t.window, ADD_TICK, 1, NOTE_CLICK)
         let clicks = clicks_win(mut t, bar)
         assert clicks.len() == 1 && clicks[0] is .Notice { at: 0 }

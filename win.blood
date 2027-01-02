@@ -105,6 +105,8 @@ pub extern service Win {
 
 priv const USER_KEY: u64 = 0xFFFF_FFFF_8000_0001
 priv const RUN_KEY: str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+/// Where Task Manager keeps which of those it was told to turn off.
+priv const APPROVED_KEY: str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run"
 priv const THEME_KEY: str = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"
 
 // A slider control keeps a list of tick marks. Windows is told to report clicks as "add a tick at
@@ -116,6 +118,8 @@ priv const COUNT_TICKS: u32 = 0x410
 priv const LEFT_CLICK: i64 = 0x202
 priv const RIGHT_CLICK: i64 = 0x205
 priv const NOTE_CLICK: i64 = 0x405
+priv const DOUBLE_CLICK: i64 = 0x203
+priv const DOUBLE_RIGHT_CLICK: i64 = 0x206
 
 /// How often to check that the icon is still there, because Explorer drops icons when it restarts.
 priv const CHECK_NS: u64 = 5_000_000_000
@@ -286,7 +290,7 @@ priv fn drawn(text: Vec<u16>, faces: Vec<str>, height: u64, weight: i32, side: u
 /// The icon for `bar`, to be freed with `drop_icon`.
 priv fn icon_of(bar: Bar) -> u64 needs { Win } {
     let side = Win.metric(49).to_u64()
-    let light = user_number(THEME_KEY, "SystemUsesLightTheme") == 1
+    let light = is_light()
     if !bar.picture.is_empty() {
         return new_icon(side, blue_first(icon_pixels(bar, side, rgb(.Auto, light))).view_of())
     }
@@ -322,6 +326,9 @@ priv fn new_icon(side: u64, pixels: [u8]) -> u64 needs { Win } {
     Win.new_icon(Win.module(0), side.to_i32(), side.to_i32(), 1, 32, mask.view_of(), if empty { none.view_of() } else { pixels })
 }
 
+/// Whether the taskbar is light.
+priv fn is_light() -> bool needs { Win } { user_number(THEME_KEY, "SystemUsesLightTheme") == 1 }
+
 priv fn user_number(key: str, name: str) -> u64 needs { Win } {
     let data: Vec<u8> = Vec.filled(4, 0)
     let size: u32 = 4
@@ -340,15 +347,27 @@ priv fn program() -> (str, str) needs { Win } {
     (path, name.replace(".exe", ""))
 }
 
+/// Whether Windows starts this program at login. An entry for a copy that has since moved doesn't count,
+/// nor does one turned off in Task Manager, which marks it with an odd number.
 priv fn starts_at_login() -> bool needs { Win } {
-    let (_, name) = program()
-    let k = wide(RUN_KEY)
+    let (path, name) = program()
     let n = wide(name)
-    let none: Vec<u8> = Vec.filled(1, 0)
-    let size: u32 = 0
-    // 234 means the value is there but bigger than the space given.
-    let r = Win.reg_get(USER_KEY, k.view_of(), n.view_of(), 0x2, 0, mut none, mut size)
-    r == 0 || r == 234
+    let want = wide("\"$path\"")
+    let got = registry(RUN_KEY, n, 0x2, want.len() * 2)
+    if got.len() != want.len() * 2 { return false }
+    for i in 0..want.len() { if got[i * 2].to_u16() | got[i * 2 + 1].to_u16() << 8 != want[i] { return false } }
+    let mark = registry(APPROVED_KEY, n, 0x8, 64)
+    mark.is_empty() || mark[0] % 2 == 0
+}
+
+/// A value of the user's, or nothing if it's missing, longer than `most` bytes or of another kind.
+priv fn registry(key: str, name: Vec<u16>, kind: u32, most: u64) -> Vec<u8> needs { Win } {
+    let data: Vec<u8> = Vec.filled(most, 0)
+    let size = most.to_u32()
+    let k = wide(key)
+    if Win.reg_get(USER_KEY, k.view_of(), name.view_of(), kind, 0, mut data, mut size) != 0 { return [] }
+    data.truncate(size.to_u64())
+    data
 }
 
 priv fn switch_login_win() needs { Win } {
@@ -360,6 +379,8 @@ priv fn switch_login_win() needs { Win } {
     } else {
         let v = wide("\"$path\"")
         let _ = Win.reg_set(USER_KEY, k.view_of(), n.view_of(), 1, v.view_of(), (v.len() * 2).to_u32())
+        let approved = wide(APPROVED_KEY)
+        let _ = Win.reg_drop(USER_KEY, approved.view_of(), n.view_of())
     }
 }
 
@@ -447,7 +468,8 @@ priv fn tip_of(bar: Bar) -> [u16; 128] needs { Win } {
     out
 }
 
-priv fn notify_win(mut t: WinTray, n: Notice) needs { Win } {
+/// Shows a notification, and answers whether Windows took it.
+priv fn notify_win(mut t: WinTray, n: Notice) -> bool needs { Win } {
     let note = Note { window: t.window, flags: 0x10 }
     let old = t.picture
     t.picture = 0
@@ -463,9 +485,10 @@ priv fn notify_win(mut t: WinTray, n: Notice) needs { Win } {
     let words = wide(if n.text.is_empty() { n.title } else { n.text })
     for i in 0..std.num.min(title.len(), 63) { note.info_title[i] = title[i] }
     for i in 0..std.num.min(words.len(), 255) { note.info[i] = words[i] }
-    let _ = Win.notify(1, note)
+    let took = Win.notify(1, note) != 0
     if old != 0 { let _ = Win.drop_icon(old) }
-    t.noted = n.title.clone()
+    if took { t.noted = n.title.clone() }
+    took
 }
 
 /// The hidden window that clicks are reported to, and the icon as it was last shown.
@@ -474,6 +497,13 @@ priv struct WinTray {
     rest: i64 = 0
     note: Note = Note {}
     checked: u64 = 0
+    /// Whether Windows has the icon, whether the taskbar was light when it was made, and whether either has
+    /// changed since, so it's time to draw.
+    there: bool = false
+    light: bool = false
+    turned: bool = false
+    /// Whether the second click of a double click is still to come.
+    double: bool = false
     /// The title of the last notification, and its picture.
     noted: str = ""
     picture: u64 = 0
@@ -531,6 +561,7 @@ priv fn close_win(mut t: WinTray) needs { Win } {
 
 priv fn show_win(mut t: WinTray, bar: Bar) needs { Win } {
     let old = t.note.icon
+    t.light = is_light()
     t.note.icon = icon_of(bar)
     t.note.tip = tip_of(bar)
     keep_shown(mut t)
@@ -539,29 +570,41 @@ priv fn show_win(mut t: WinTray, bar: Bar) needs { Win } {
 
 /// Shows the icon, or shows it again if Windows has dropped it.
 priv fn keep_shown(mut t: WinTray) needs { Win } {
-    if Win.notify(1, t.note) == 0 { let _ = Win.notify(0, t.note) }
+    t.there = Win.notify(1, t.note) != 0 || Win.notify(0, t.note) != 0
     t.checked = std.perf.now_ns()
 }
 
-/// The last click on the icon since the last look, and whether the notification was clicked.
-priv fn last_click(t: WinTray) -> (i64, bool) needs { Win } {
-    let e = Event {}
-    while Win.peek(mut e, t.window, 0, 0, 1) != 0 { let _ = Win.dispatch(e) }
+/// The last click in `news`, and whether the notification was clicked. Windows reports a double click as a
+/// click, a double click and another click, so the last of those doesn't count.
+priv fn read_clicks(mut double: bool, news: Vec<i64>) -> (i64, bool) {
     let last: i64 = 0
     let noted = false
-    for i in 0..Win.send(t.window, COUNT_TICKS, 0, 0) - t.rest {
-        let what = Win.send(t.window, TICK, i.to_u64(), 0)
-        if what == LEFT_CLICK || what == RIGHT_CLICK { last = what }
+    for what in news {
+        if what == DOUBLE_CLICK || what == DOUBLE_RIGHT_CLICK { double = true }
+        if what == LEFT_CLICK || what == RIGHT_CLICK { if !double { last = what }; double = false }
         if what == NOTE_CLICK { noted = true }
     }
-    let _ = Win.send(t.window, CLEAR_TICKS, 0, 0)
     (last, noted)
 }
 
+/// The last click on the icon since the last look, and whether the notification was clicked.
+priv fn last_click(mut t: WinTray) -> (i64, bool) needs { Win } {
+    let e = Event {}
+    while Win.peek(mut e, t.window, 0, 0, 1) != 0 { let _ = Win.dispatch(e) }
+    let news: Vec<i64> = []
+    for i in 0..Win.send(t.window, COUNT_TICKS, 0, 0) - t.rest { news.push(Win.send(t.window, TICK, i.to_u64(), 0)) }
+    let _ = Win.send(t.window, CLEAR_TICKS, 0, 0)
+    read_clicks(mut t.double, news)
+}
+
 priv fn clicks_win(mut t: WinTray, bar: Bar) -> Vec<Click> needs { Win } {
-    if t.checked > 0 && std.perf.now_ns() - t.checked > CHECK_NS { keep_shown(mut t) }
+    if t.checked > 0 && std.perf.now_ns() - t.checked > CHECK_NS {
+        let there = t.there
+        keep_shown(mut t)
+        t.turned = t.there && !there || is_light() != t.light
+    }
     let out: Vec<Click> = []
-    let (click, noted) = last_click(t)
+    let (click, noted) = last_click(mut t)
     if click == 0 {
         let held = if t.ears == 0 { 0u64 } else { Win.forget(t.ears, SHORTCUT) }
         if held != 0 { out.push(.Shortcut { held }) }
@@ -572,7 +615,7 @@ priv fn clicks_win(mut t: WinTray, bar: Bar) -> Vec<Click> needs { Win } {
     } else {
         if choose(bar, t.window) is .Some(at) { out.push(.Row { at }) }
         // Clicks on the icon while the menu was open only closed it.
-        let (_, later) = last_click(t)
+        let (_, later) = last_click(mut t)
         noted = noted || later
     }
     // Windows doesn't say which one was clicked, and shows the last.

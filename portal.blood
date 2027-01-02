@@ -29,6 +29,12 @@ priv fn hold_linux(mut t: Desktop, want: Vec<Shortcut>) needs { Linux } {
     t.asking = 0
     if want.is_empty() { return }
     if t.round == 0 {
+        let rule: Vec<u8> = []
+        put_str(mut rule, "type='signal',sender='$BUS',member='NameOwnerChanged',arg0='$PORTAL'")
+        post(mut t, Head { to: BUS, path: "/org/freedesktop/DBus", of: BUS, member: "AddMatch", sig: "s" }, rule)
+    }
+    if !t.registered {
+        t.registered = true
         // The portal wants to know which app is asking. One started from its desktop file is known
         // already, and then this is refused, which is fine.
         let name: Vec<u8> = []
@@ -60,16 +66,58 @@ priv fn put_wanted(mut b: Vec<u8>, session: str, keys: Vec<Shortcut>, token: str
     put_list(mut b, 8) { mut b => put_key(mut b, "handle_token"); any_text(mut b, token) }
 }
 
+/// The shortcuts that the portal took, from the table at `from` in its answer, or `None` if it doesn't say.
+priv fn granted(b: Vec<u8>, from: u64) -> Option<Vec<str>> fails { std.Malformed } {
+    let at = from
+    let size = get_u32(b, mut at)?.to_u64()
+    skip_to(mut at, 8)
+    let end = at + size
+    while at < end {
+        skip_to(mut at, 8)
+        let name = get_str(b, mut at)?
+        let value = at
+        if name != "shortcuts" || get_sig(b, mut at)? != "a(sa{sv})" { at = value; skip_any(b, mut at)?; continue }
+        let out: Vec<str> = []
+        let length = get_u32(b, mut at)?.to_u64()
+        skip_to(mut at, 8)
+        let stop = at + length
+        while at < stop {
+            skip_to(mut at, 8)
+            out.push(get_str(b, mut at)?)
+            // What it says about each one doesn't matter here.
+            let rest = get_u32(b, mut at)?.to_u64()
+            skip_to(mut at, 8)
+            at += rest
+        }
+        return .Some(out)
+    }
+    .None
+}
+
 /// Reads what the portal says about shortcuts, and answers the number of one that was pressed.
 priv fn hear_portal(mut t: Desktop, m: Message) -> Option<u64> needs { Linux } fails { std.Malformed } {
     let h = m.head
     let at: u64 = 0
     if h.kind == ERROR && h.reply == t.asking && t.asking != 0 {
         say("this desktop gives no shortcuts: ${h.error}")
-        t.keys_answer = .Some(false)
+        t.keys_answer = .Some([])
         t.asking = 0
     }
     if h.kind != SIGNAL { return .None }
+    if h.member == "NameOwnerChanged" {
+        if get_str(m.body, mut at)? != PORTAL { return .None }
+        let old = get_str(m.body, mut at)?
+        let new = get_str(m.body, mut at)?
+        // It forgets everything when it ends, so ask the next one again.
+        if !old.is_empty() { t.session = ""; t.asking = 0; t.registered = false; t.lost = !t.keys.is_empty() }
+        if t.lost && !new.is_empty() { t.lost = false; let want = t.keys.clone(); hold_linux(mut t, want) }
+        return .None
+    }
+    if h.member == "Closed" && !t.session.is_empty() && h.path == t.session {
+        t.session = ""
+        t.keys_answer = .Some([])
+        return .None
+    }
     if h.member == "Activated" && h.of == GLOBAL_KEYS && !t.session.is_empty() && get_str(m.body, mut at)? == t.session {
         let id = get_str(m.body, mut at)?
         return t.keys.find_index({ k => k.keys == id }).map({ move i => i + 1 })
@@ -78,7 +126,13 @@ priv fn hear_portal(mut t: Desktop, m: Message) -> Option<u64> needs { Linux } f
     let opened = h.path.ends_with("/menubar${t.round}")
     if !opened && !h.path.ends_with("/menubar${t.round}b") { return .None }
     let yes = get_u32(m.body, mut at)? == 0
-    if !yes || !opened { t.keys_answer = .Some(yes); return .None }
+    if !yes { t.keys_answer = .Some([]); return .None }
+    if !opened {
+        let all: Vec<str> = t.keys.map { k => k.keys.clone() }
+        let taken: Option<Vec<str>> = (try granted(m.body, at)).ok() ?? .None
+        t.keys_answer = .Some(taken ?? all)
+        return .None
+    }
     if t.session.is_empty() {
         // Both were given the same name, so one path says the other.
         t.session = h.path.replace("/request/", "/session/")
