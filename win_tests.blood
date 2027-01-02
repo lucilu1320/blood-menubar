@@ -81,3 +81,19 @@ test "Windows makes an icon of any picture, and counts places from the corner of
         close_win(mut t)
     }
 }
+
+test "Windows gives the app the clicks it asked for, and opens no menu for them" {
+    if !(std.os.target() is .Windows) { return }
+    provide { Win } {
+        let t = open_win()
+        let both = look { mut b => let _ = b.clicked(); let _ = b.right_clicked(); b.quit("Quit") }
+        let none: Vec<Click> = clicks_win(mut t, both)
+        assert none.is_empty()
+        for (sent, right) in [(LEFT_CLICK, false), (RIGHT_CLICK, true)] {
+            let _ = Win.send(t.window, ADD_TICK, 1, sent)
+            let clicks = clicks_win(mut t, both)
+            assert clicks.len() == 1 && if right { clicks[0] is .RightIcon } else { clicks[0] is .Icon }
+        }
+        close_win(mut t)
+    }
+}

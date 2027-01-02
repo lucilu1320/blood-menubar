@@ -60,12 +60,15 @@ pub struct Bar {
     pub notices: Vec<Notice> = []
     /// Whether the app asked for clicks on the icon itself, with `clicked`.
     pub takes_clicks: bool = false
+    /// The same for right clicks, with `right_clicked`.
+    pub takes_right_clicks: bool = false
     pub shortcuts: Vec<Shortcut> = []
     /// The titles of the notifications whose clicks the app asked for, with `notice_clicked`.
     pub answers: Vec<str> = []
     priv above: Vec<str>
     priv hit: Option<Hit>
     priv on_icon: bool = false
+    priv on_icon_right: bool = false
     /// The title of the notification that was clicked.
     priv opened: Option<str> = .None
     /// The shortcut that was pressed, and those the system said no to.
@@ -79,7 +82,7 @@ priv fn new_bar(move hit: Option<Hit>) -> Bar {
 
 /// Whether `a` and `b` show the same thing.
 fn Bar.looks_like(a: Bar, b: Bar) -> bool {
-    a.title == b.title && a.icon == b.icon && a.color == b.color && a.picture == b.picture && a.shape == b.shape && a.pill == b.pill && a.takes_clicks == b.takes_clicks && a.rows == b.rows
+    a.title == b.title && a.icon == b.icon && a.color == b.color && a.picture == b.picture && a.shape == b.shape && a.pill == b.pill && a.takes_clicks == b.takes_clicks && a.takes_right_clicks == b.takes_right_clicks && a.rows == b.rows
 }
 
 /// Adds a row and says whether it was clicked.
@@ -151,10 +154,18 @@ priv fn underlined(text: str, key: str, mark: str) -> Option<str> {
 }
 
 /// Answers `true` once for each click on the icon itself, to open a window with. The menu then opens
-/// with a right click.
+/// with a right click, unless you ask for those too.
 pub fn Bar.clicked(mut b: Bar) -> bool {
     b.takes_clicks = true
     std.mem.replace(mut b.on_icon, false)
+}
+
+/// Answers `true` once for each right click on the icon, to show a menu of your own. On a Mac and on
+/// Windows a left click then opens the usual menu, unless you ask for those with `clicked`. On Linux only
+/// KDE reports right clicks. Elsewhere they open the usual menu, so keep drawing its rows.
+pub fn Bar.right_clicked(mut b: Bar) -> bool {
+    b.takes_right_clicks = true
+    std.mem.replace(mut b.on_icon_right, false)
 }
 
 /// A row to click. Answers `true` once for each click.
@@ -222,6 +233,16 @@ pub fn press_icon(draw: (mut Bar) -> () fails E) -> Bar fails E {
     b.on_icon = true
     draw(mut b)?
     assert b.takes_clicks
+    if b.running { look(draw)? } else { b }
+}
+
+/// What `draw` shows after a right click on the icon, for tests. Traps if `draw` doesn't ask for those
+/// with `right_clicked`.
+pub fn press_icon_right(draw: (mut Bar) -> () fails E) -> Bar fails E {
+    let b = new_bar(.None)
+    b.on_icon_right = true
+    draw(mut b)?
+    assert b.takes_right_clicks
     if b.running { look(draw)? } else { b }
 }
 

@@ -79,7 +79,7 @@ echo 'export PATH="$HOME/.blood/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
 
 ```sh
 blood new water && cd water
-blood pkg add github:lucilu1320/blood-menubar@v0.9.0 --name menubar --allow-ffi
+blood pkg add github:lucilu1320/blood-menubar@v0.10.0 --name menubar --allow-ffi
 ```
 
 **3. Replace `main.blood`** with the example above, then run it:
@@ -110,6 +110,7 @@ A drop appears in your menu bar. Change the code and run it again to see the dif
 | `bar.notify("Disk nearly full", "2.3 GB left")` | A [notification](#notifications), with a picture if you like |
 | `if bar.notice_clicked("Disk nearly full") { .. }` | A click on that notification |
 | `if bar.clicked() { .. }` | A click on the icon itself, to [open a window](#open-a-window). The menu then opens with a right click |
+| `if bar.right_clicked() { .. }` | A right click on the icon, to show [a menu of your own](#a-menu-of-your-own) |
 | `if bar.shortcut("cmd+shift+f") { .. }` | A [keyboard shortcut](#shortcuts-from-any-app) that works in every app |
 | `bar.stop()` | Ends the app from your code |
 
@@ -247,6 +248,20 @@ Use `ui`'s `.OverlayHud` window for this. It's see-through, stays on top and nev
 - `scale` is how many pixels there are to a point on that screen.
 - It's `None` on Linux, where desktops don't say, so Blink sends a notification there.
 
+### A menu of your own
+
+Ask for right clicks, and the standard menu stays closed for them:
+
+```blood
+if bar.right_clicked() { s.menu.toggle() }
+```
+
+`s.menu` is another `menubar.Panel`, for a window you draw yourself.
+
+- **Put Quit in your own menu too.** If you ask for left and right clicks, the standard menu never opens on a Mac, on Windows or on KDE.
+- **If you only ask for right clicks,** a left click opens the standard menu on a Mac and on Windows. On KDE it does nothing.
+- **GNOME and Xfce don't report right clicks.** They open the standard menu, so keep your rows in it.
+
 `ui` is new and changes often. On Linux it also needs [a few libraries](https://github.com/anomalyco/blood/tree/dev/pkg/ui#readme).
 
 ## Good to know
@@ -320,7 +335,7 @@ test "a glass is counted" {
 }
 ```
 
-`press_icon` does the same for a click on the icon, `press_notice("Disk nearly full")` for one on a notification and `press_shortcut("cmd+shift+d")` for a shortcut, and `bar.notices` lists the notifications. Rows inside a menu are written `Size > Large`, and a row with an `id` goes by its `id`. `bar.show()` gives the whole menu as text:
+`press_icon` does the same for a click on the icon, `press_icon_right` for a right click, `press_notice("Disk nearly full")` for one on a notification and `press_shortcut("cmd+shift+d")` for a shortcut, and `bar.notices` lists the notifications. Rows inside a menu are written `Size > Large`, and a row with an `id` goes by its `id`. `bar.show()` gives the whole menu as text:
 
 ```text
 (internaldrive) 212 GB

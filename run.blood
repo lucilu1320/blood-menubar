@@ -10,10 +10,10 @@ pub struct Options { pub every: u64 = 0 }
 /// The time between drawings in nanoseconds, or `0` for none. More than 30 years counts as 30 years.
 priv fn wait_of(o: Options) -> u64 { std.num.min(o.every, 1_000_000_000) * 1_000_000_000 }
 
-/// A click on the icon, on the row at `at` or on the notification at `at` in `answers`, or a press of the
+/// A click or right click on the icon, a click on the row at `at` or on the notification at `at` in `answers`, or a press of the
 /// shortcut with the number `held`.
 @derive(Copy)
-priv enum Click { Icon, Row { at: u64 }, Notice { at: u64 }, Shortcut { held: u64 } }
+priv enum Click { Icon, RightIcon, Row { at: u64 }, Notice { at: u64 }, Shortcut { held: u64 } }
 
 /// A shortcut, and the number the system knows it by, or `0` if it said no.
 priv struct Held { keys: str, held: u64 }
@@ -179,6 +179,7 @@ priv fn Tray.step(mut t: Tray, now: bool, draw: (mut Bar) -> () fails E) -> bool
         t.stale = true
         let next = match c {
             .Icon => { let b = t.blank(.None); b.on_icon = true; b }
+            .RightIcon => { let b = t.blank(.None); b.on_icon_right = true; b }
             .Notice { at } => {
                 if at >= t.bar.answers.len() { continue }
                 let b = t.blank(.None)

@@ -135,3 +135,28 @@ test "the desktop gets the app's own picture, with how solid each pixel is first
     assert own_picture(shape, 2, Desk { gnome: true })[..4].to_vec() == [200, 255, 255, 255]
     assert own_picture(shape, 2, Desk { kde: true })[..4].to_vec() == [200, 128, 128, 128]
 }
+
+test "KDE is told there is no menu when the app wants right clicks, and others are not" {
+    let both = look { mut b => let _ = b.clicked(); let _ = b.right_clicked(); b.quit("Quit") }
+    let plain = look { mut b => b.quit("Quit") }
+    for (asks, kde, want) in [(true, true, NO_MENU), (true, false, "/MenuBar"), (false, true, "/MenuBar")] {
+        let b: Vec<u8> = []
+        assert put_item(mut b, if asks { both } else { plain }, "app", Desk { kde }, "Menu")
+        let at: u64 = 0
+        assert get_sig(b, mut at)? == "o" && get_str(b, mut at)? == want
+    }
+    if !(std.os.target() is .Linux) { return }
+    provide { Linux } {
+        let t = Desktop {}
+        let body: Vec<u8> = []
+        put_u32(mut body, 900)
+        put_u32(mut body, 580)
+        assert answer(mut t, Message { head: Head { member: "ContextMenu", path: "/StatusNotifierItem" }, body: body.clone() }, both)? == [RIGHT_ICON]
+        assert t.at == .Some(Spot { x: 900.0, y: 580.0 })
+        t.at = .None
+        assert answer(mut t, Message { head: Head { member: "ContextMenu", path: "/StatusNotifierItem" }, body }, plain)?.is_empty() && t.at is .None
+        // KDE reads which menu there is once, and again when told that it's another one.
+        assert changes(mut t, plain) == ["NewIcon", "NewTitle", "NewToolTip"] && changes(mut t, both).contains("NewMenu")
+        assert !changes(mut t, both).contains("NewMenu") && changes(mut t, plain).contains("NewMenu")
+    }
+}

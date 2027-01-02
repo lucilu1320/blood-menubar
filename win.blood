@@ -567,6 +567,8 @@ priv fn clicks_win(mut t: WinTray, bar: Bar) -> Vec<Click> needs { Win } {
         if held != 0 { out.push(.Shortcut { held }) }
     } else if click == LEFT_CLICK && bar.takes_clicks {
         out.push(.Icon)
+    } else if click == RIGHT_CLICK && bar.takes_right_clicks {
+        out.push(.RightIcon)
     } else {
         if choose(bar, t.window) is .Some(at) { out.push(.Row { at }) }
         // Clicks on the icon while the menu was open only closed it.

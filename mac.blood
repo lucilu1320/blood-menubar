@@ -40,9 +40,6 @@ pub extern service Mac {
     @objc("removeStatusItem:") priv fn remove_item(bar: Obj, item: Obj)
     @objc("sendActionOn:") priv fn act_on(button: Obj, events: u64) -> i64
     @objc("performClick:") priv fn click(button: Obj, sender: Option<Obj>)
-    @objc_class("NSClickGestureRecognizer") priv fn press_class() -> Obj
-    @objc("setButtonMask:") priv fn set_buttons(press: Obj, mask: u64)
-    @objc("addGestureRecognizer:") priv fn add_press(view: Obj, press: Obj)
     @objc("window") priv fn window(view: Obj) -> Option<Obj>
     @objc("screen") priv fn screen(window: Obj) -> Option<Obj>
     @objc("visibleFrame") priv fn usable(screen: Obj) -> Rect
@@ -178,6 +175,7 @@ pub extern service Mac {
     @objc("timestamp") priv fn time(event: Obj) -> f64
     priv fn key_press(source: u64, key: u16, down: bool) -> Option<Obj> = "CGEventCreateKeyboardEvent"
     @objc_class("NSEvent") priv fn event_class() -> Obj
+    @objc("pressedMouseButtons") priv fn buttons_down(c: Obj) -> u64
     @objc("eventWithCGEvent:") priv fn event_of(c: Obj, press: Obj) -> Option<Obj>
     @objc("charactersIgnoringModifiers") priv fn letters(event: Obj) -> Obj
     @objc("isEqualToString:") priv fn is_same(a: Obj, b: Obj) -> bool
@@ -389,10 +387,9 @@ priv struct MacTray {
     item: Obj = Obj { raw: 0 }
     pill: Obj = Obj { raw: 0 }
     menu: Obj = Obj { raw: 0 }
-    /// The rows that were clicked, and the clicks and right clicks on the icon itself.
+    /// The rows that were clicked, and the clicks on the icon itself.
     rows: Obj = Obj { raw: 0 }
     clicks: Obj = Obj { raw: 0 }
-    right_clicks: Obj = Obj { raw: 0 }
     /// The notifications that were clicked, once the app asks.
     notices: Obj = Obj { raw: 0 }
     /// Whether the icon is all there is, without windows.
@@ -427,7 +424,7 @@ priv fn show(bar: Bar, t: MacTray) needs { Mac } {
     Mac.clear_menu(t.menu)
     if !bar.rows.is_empty() { let _ = fill(t.menu, bar.rows, 0, t.rows) }
     // With a menu of its own, the item opens it at any click and reports none.
-    Mac.set_menu(t.item, if bar.takes_clicks { .None } else { .Some(t.menu) })
+    Mac.set_menu(t.item, if bar.takes_clicks || bar.takes_right_clicks { .None } else { .Some(t.menu) })
 }
 
 priv fn open_mac() -> MacTray needs { Mac } {
@@ -436,7 +433,7 @@ priv fn open_mac() -> MacTray needs { Mac } {
     let app = Mac.shared_app(Mac.app_class())
     let _ = Mac.set_policy(app, 1)
     let item = Mac.retain(Mac.status_item(Mac.system_bar(Mac.bar_class()), FIT))
-    let t = MacTray { item, pill: Mac.new(Mac.layer_class()), menu: new_menu(), rows: Mac.new(Mac.array_class()), clicks: Mac.new(Mac.array_class()), right_clicks: Mac.new(Mac.array_class()) }
+    let t = MacTray { item, pill: Mac.new(Mac.layer_class()), menu: new_menu(), rows: Mac.new(Mac.array_class()), clicks: Mac.new(Mac.array_class()) }
     let button = Mac.button(item)
     // Digits of one width keep the item from jumping about as a number changes.
     Mac.set_font(button, Mac.digit_font(Mac.font_class(), 0.0, 0.0))
@@ -445,19 +442,13 @@ priv fn open_mac() -> MacTray needs { Mac } {
     // Answers as the mouse goes down, the way a menu does.
     Mac.set_target(button, t.clicks)
     Mac.set_action(button, Mac.sel(c"addObject:"))
-    let _ = Mac.act_on(button, 1 << 1)
-    let press = Mac.new(Mac.press_class())
-    defer Mac.release(press)
-    Mac.set_buttons(press, 2)
-    Mac.set_target(press, t.right_clicks)
-    Mac.set_action(press, Mac.sel(c"addObject:"))
-    Mac.add_press(button, press)
+    let _ = Mac.act_on(button, 1 << LEFT_DOWN | 1 << RIGHT_DOWN)
     t
 }
 
 priv fn close_mac(t: MacTray) needs { Mac } {
     Mac.remove_item(Mac.system_bar(Mac.bar_class()), t.item)
-    for o in [t.item, t.pill, t.menu, t.rows, t.clicks, t.right_clicks] { Mac.release(o) }
+    for o in [t.item, t.pill, t.menu, t.rows, t.clicks] { Mac.release(o) }
     if t.notices.raw != 0 { Mac.release(t.notices) }
 }
 
@@ -500,18 +491,35 @@ priv fn pressed_mac(mut t: MacTray) -> Option<u64> needs { Mac } {
     heard(mut t.heard, mut t.down, Heard { keys: Mac.data(e).to_u64(), kind: Mac.subtype(e), time: Mac.time(e) })
 }
 
+/// The kinds of event for the mouse buttons.
+priv const LEFT_DOWN: u64 = 1
+priv const RIGHT_DOWN: u64 = 3
+priv const RIGHT_UP: u64 = 4
+
+/// Whether the last click on the icon was a right click. The icon doesn't say. `kind` is the last event,
+/// and if that was another one, a button that's still `down` tells.
+priv fn was_right(kind: u64, down: u64) -> bool {
+    if kind == LEFT_DOWN || kind == RIGHT_DOWN { return kind == RIGHT_DOWN }
+    if down & 3 != 0 { down & 2 != 0 } else { kind == RIGHT_UP }
+}
+
 priv fn clicks_mac(mut t: MacTray, bar: Bar) -> Vec<Click> needs { Mac } {
     let out: Vec<Click> = []
     if !bar.shortcuts.is_empty() && pressed_mac(mut t) is .Some(held) { out.push(.Shortcut { held }) }
-    if Mac.count(t.right_clicks) > 0 && bar.takes_clicks && !bar.rows.is_empty() {
+    let clicked = Mac.count(t.clicks) > 0
+    let kind = Mac.current_event(Mac.shared_app(Mac.app_class())).map({ move e => Mac.kind(e) }) ?? 0
+    let right = clicked && was_right(kind, Mac.buttons_down(Mac.event_class()))
+    let left = clicked && !right
+    let for_menu = left && !bar.takes_clicks && bar.takes_right_clicks || right && bar.takes_clicks && !bar.takes_right_clicks
+    if for_menu && !bar.rows.is_empty() {
         // Lent to the item for one click, so the menu opens in its usual place. This waits until it closes.
         Mac.set_menu(t.item, .Some(t.menu))
         Mac.click(Mac.button(t.item), .None)
         Mac.set_menu(t.item, .None)
     }
-    Mac.clear_array(t.right_clicks)
     if Mac.count(t.rows) > 0 { out.push(.Row { at: Mac.tag(Mac.at(t.rows, 0)).to_u64() }) }
-    if Mac.count(t.clicks) > 0 { out.push(.Icon) }
+    if left && bar.takes_clicks { out.push(.Icon) }
+    if right && bar.takes_right_clicks { out.push(.RightIcon) }
     for at in opened_mac(t, bar.answers) { out.push(.Notice { at }) }
     Mac.clear_array(t.rows)
     Mac.clear_array(t.clicks)

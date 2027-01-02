@@ -162,6 +162,21 @@ test "a letter is underlined at the start of a word if it can be" {
     assert underlined("Quit", "ä", "&") is .None
 }
 
+test "a right click is its own click, and asking for it counts as another look" {
+    let open = false
+    let left = false
+    let bar = press_icon_right { mut b =>
+        if b.clicked() { left = true }
+        if b.right_clicked() { open = !open }
+        if b.right_clicked() { open = !open }
+    }
+    assert open && !left && bar.takes_right_clicks
+    let plain = look { mut b => b.title("1") }
+    assert !plain.takes_right_clicks && !plain.looks_like(look({ mut b => b.title("1"); assert !b.right_clicked() }))
+    let _ = press_icon { mut b => if b.clicked() { left = true }; assert !b.right_clicked() }
+    assert left
+}
+
 test "a panel closes when it loses the keyboard, and only then" {
     let p = Panel {}
     p.focus(false)

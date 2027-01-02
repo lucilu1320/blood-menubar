@@ -1,13 +1,13 @@
 Package {
     name: "menubar"
-    version: "0.9.0"
+    version: "0.10.0"
     caps: []
     ffi: Ffi {
         symbols: [
             "objc_autoreleasePoolPush", "objc_autoreleasePoolPop", "objc_retain", "objc_release", "sel_registerName",
             "NSApplication", "sharedApplication", "setActivationPolicy:", "finishLaunching", "hide:", "sendEvent:",
             "nextEventMatchingMask:untilDate:inMode:dequeue:", "NSDate", "distantFuture", "dateWithTimeIntervalSinceNow:",
-            "NSStatusBar", "systemStatusBar", "statusItemWithLength:", "button", "setMenu:", "removeStatusItem:", "sendActionOn:", "performClick:", "NSClickGestureRecognizer", "setButtonMask:", "addGestureRecognizer:", "window", "screen", "visibleFrame", "backingScaleFactor", "setImagePosition:",
+            "NSStatusBar", "systemStatusBar", "statusItemWithLength:", "button", "setMenu:", "removeStatusItem:", "sendActionOn:", "performClick:", "window", "screen", "visibleFrame", "backingScaleFactor", "setImagePosition:",
             "NSFont", "monospacedDigitSystemFontOfSize:weight:", "setFont:",
             "NSImage", "imageWithSystemSymbolName:accessibilityDescription:", "setImage:", "CFDataCreate", "CGDataProviderCreateWithCFData", "NSColorSpace", "sRGBColorSpace", "CGColorSpace", "CGImageCreate", "alloc", "initWithCGImage:size:",
             "setLength:", "fittingSize", "frame", "setWantsLayer:", "layer", "CALayer", "addSublayer:", "setHidden:", "setFrame:",
@@ -26,7 +26,7 @@ Package {
             "NSMutableDictionary", "allKeys", "addObject:", "object_getClass", "class_getMethodImplementation", "class_addMethod", "delegate", "setDelegate:", "notification", "request", "identifier", "UNNotificationRequest", "requestWithIdentifier:content:trigger:",
             "SMAppService", "mainAppService", "status", "registerAndReturnError:", "unregisterAndReturnError:", "openSystemSettingsLoginItems",
             "RegisterEventHotKey", "UnregisterEventHotKey", "GetApplicationEventTarget", "currentEvent", "type", "subtype", "data1", "timestamp",
-            "CGEventCreateKeyboardEvent", "NSEvent", "eventWithCGEvent:", "charactersIgnoringModifiers", "isEqualToString:",
+            "CGEventCreateKeyboardEvent", "NSEvent", "pressedMouseButtons", "eventWithCGEvent:", "charactersIgnoringModifiers", "isEqualToString:",
             // Windows
             "SetProcessDpiAwarenessContext", "GetModuleHandleW", "GetModuleFileNameW", "InitCommonControlsEx", "CreateWindowExW", "DestroyWindow", "IsWindow",
             "SendMessageW", "PostMessageW", "MsgWaitForMultipleObjectsEx", "PeekMessageW", "DispatchMessageW", "SetForegroundWindow", "GetCursorPos",

@@ -152,3 +152,24 @@ test "a press is heard once, even when only letting go shows" {
     // Other news of the system, such as a media key.
     assert heard(mut last, mut down, Heard { keys: 7, kind: 8, time: 3.0 }) is .None
 }
+
+test "a Mac tells a right click by its event, or by the button that's still down" {
+    for (kind, down, right) in [(LEFT_DOWN, 1u64, false), (RIGHT_DOWN, 2, true), (RIGHT_DOWN, 0, true), (LEFT_DOWN, 2, false), (5, 2, true), (5, 1, false), (RIGHT_UP, 0, true), (2, 0, false), (0, 0, false)] {
+        assert was_right(kind, down) == right
+    }
+}
+
+test "a Mac gives the app the clicks it asked for" {
+    if !(std.os.target() is .MacOs) { return }
+    provide { Mac } {
+        let pool = Mac.pool_push()
+        defer Mac.pool_pop(pool)
+        let t = MacTray { rows: Mac.new(Mac.array_class()), clicks: Mac.new(Mac.array_class()) }
+        let both = look { mut b => let _ = b.clicked(); let _ = b.right_clicked(); b.quit("Quit") }
+        // Without a mouse, as when VoiceOver presses it, it's a plain click.
+        Mac.add_to(t.clicks, text("press"))
+        let left = clicks_mac(mut t, both)
+        assert left.len() == 1 && left[0] is .Icon && clicks_mac(mut t, both).is_empty()
+        for o in [t.rows, t.clicks] { Mac.release(o) }
+    }
+}

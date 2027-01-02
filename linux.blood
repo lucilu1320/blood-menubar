@@ -34,6 +34,11 @@ priv const BUS: str = "org.freedesktop.DBus"
 
 /// Stands for the icon itself among the numbers of clicked rows. The desktop calls the whole menu 0.
 priv const ICON: u32 = 0
+/// The same for a right click. Rows never get a number this high.
+priv const RIGHT_ICON: u32 = std.u32.MAX
+/// What KDE takes for "no menu", and then it reports right clicks. Xfce asks for a menu all the same, and
+/// GNOME shows no icon without one.
+priv const NO_MENU: str = "/NO_DBUSMENU"
 
 /// About half the height of a panel.
 priv const EDGE: f32 = 20.0
@@ -65,6 +70,8 @@ priv struct Desktop {
     drawings: u32 = 1
     /// Whether the desktop knows of the icon, and whether it said that it has no place for one.
     told: bool = false
+    /// Whether the app asked for right clicks when the desktop was last told.
+    own_menu: bool = false
     /// Where the icon was last clicked, if the desktop says so.
     at: Option<Spot> = .None
     refused: bool = false
@@ -208,8 +215,8 @@ priv fn put_item(mut b: Vec<u8>, bar: Bar, app: str, desk: Desk, name: str) -> b
         "WindowId" => any_number(mut b, 0)
         "IconName" => any_text(mut b, if named { theme_icon(bar.icon, desk) } else { "" })
         "IconPixmap" => { put_sig(mut b, "a(iiay)"); put_pictures(mut b, bar, desk) }
-        "ItemIsMenu" => any_flag(mut b, !bar.takes_clicks)
-        "Menu" => { put_sig(mut b, "o"); put_str(mut b, "/MenuBar") }
+        "ItemIsMenu" => any_flag(mut b, !bar.takes_clicks && !(bar.takes_right_clicks && desk.kde))
+        "Menu" => { put_sig(mut b, "o"); put_str(mut b, if bar.takes_right_clicks && desk.kde { NO_MENU } else { "/MenuBar" }) }
         // Ubuntu shows this beside the icon.
         "XAyatanaLabel" | "XAyatanaLabelGuide" => any_text(mut b, bar.title)
         "ToolTip" => {
@@ -457,9 +464,18 @@ priv fn announce(mut t: Desktop) needs { Linux } {
     t.refused = false
 }
 
+/// The names of what may have changed about the icon.
+priv fn changes(mut t: Desktop, bar: Bar) -> Vec<str> {
+    let out = ["NewIcon", "NewTitle", "NewToolTip"]
+    // KDE makes the menu again when it hears this, so only say it when it's true.
+    if t.own_menu != bar.takes_right_clicks { out.push("NewMenu") }
+    t.own_menu = bar.takes_right_clicks
+    out
+}
+
 /// Says that the icon, its text and its menu may have changed.
 priv fn tell_changes(mut t: Desktop, bar: Bar) needs { Linux } {
-    for member in ["NewIcon", "NewTitle", "NewToolTip"] { post(mut t, Head { kind: SIGNAL, path: "/StatusNotifierItem", of: ITEM, member: member.clone() }, []) }
+    for member in changes(mut t, bar) { post(mut t, Head { kind: SIGNAL, path: "/StatusNotifierItem", of: ITEM, member: member.clone() }, []) }
     let label: Vec<u8> = []
     put_str(mut label, bar.title)
     put_str(mut label, bar.title)
@@ -555,14 +571,14 @@ priv fn answer(mut t: Desktop, m: Message, bar: Bar) -> Vec<u32> needs { Linux }
         // KDE only reads a menu inside the menu again if told that it has changed.
         "AboutToShow" => { sig = "b"; put_bool(mut body, true) }
         "AboutToShowGroup" => { sig = "aiai"; body = m.body.clone(); pad(mut body, 4); put_u32(mut body, 0) }
-        "Activate" => {
-            clicked.push(ICON)
+        "Activate" | "ContextMenu" => if h.member == "Activate" || bar.takes_right_clicks {
+            clicked.push(if h.member == "Activate" { ICON } else { RIGHT_ICON })
             let x = get_u32(m.body, mut at)?
             let y = get_u32(m.body, mut at)?
             // Some say zero, or a number below it, for "not telling".
             t.at = if x > 100_000 || y > 100_000 || x + y == 0 { .None } else { .Some(Spot { x: x.to_f32(), y: y.to_f32() }) }
         }
-        "Ping" | "SecondaryActivate" | "ContextMenu" | "Scroll" | "ProvideXdgActivationToken" => {}
+        "Ping" | "SecondaryActivate" | "Scroll" | "ProvideXdgActivationToken" => {}
         _ => known = false
     }
     let reply = Head { kind: if known { REPLY } else { ERROR }, to: h.from.clone(), reply: h.serial, sig: if known { sig } else { "" }, error: if known { "" } else { "org.freedesktop.DBus.Error.UnknownMethod" } }
@@ -680,7 +696,7 @@ priv fn close_linux(mut t: Desktop) needs { Linux } {
 priv fn show_linux(mut t: Desktop, bar: Bar) needs { Linux } {
     if t.fd < 0 { return }
     forget_old(mut t.rows, bar.rows)
-    if t.told { tell_changes(mut t, bar) } else { announce(mut t) }
+    if t.told { tell_changes(mut t, bar) } else { t.own_menu = bar.takes_right_clicks; announce(mut t) }
     t.told = true
 }
 
@@ -710,7 +726,7 @@ priv fn clicks_linux(mut t: Desktop, bar: Bar) -> Vec<Click> needs { Linux } {
                 let opened = (try hear_notice(mut t, m)).ok() ?? .None
                 if opened is .Some(title) && bar.answers.find_index({ a => a == title }) is .Some(at) { out.push(.Notice { at }) }
                 let numbers = (try answer(mut t, m, bar)).ok() ?? []
-                for n in numbers { if n == ICON { out.push(.Icon) } else if row_of(t.rows, bar.rows, n) is .Some(at) { out.push(.Row { at }) } }
+                for n in numbers { if n == ICON { out.push(.Icon) } else if n == RIGHT_ICON { out.push(.RightIcon) } else if row_of(t.rows, bar.rows, n) is .Some(at) { out.push(.Row { at }) } }
             }
         } catch { std.Malformed { .. } => { say("the desktop sent something unreadable"); close_linux(mut t) } }
     }
